@@ -1,0 +1,35 @@
+{
+  "total_count": 1540,
+  "items": [
+    {
+      "item_basic": {
+        "itemid": 987654321,
+        "shopid": 123456,
+        "name": "Logitech MX Master 3S Wireless Performance Mouse",
+        "price": 149900000000,
+        "price_before_discount": 169900000000,
+        "historical_sold": 830,
+        "shop_name": "Logitech Official Shop",
+        "shop_location": "KOTA JAKARTA BARAT",
+        "item_rating": {
+          "rating_star": 4.95
+        }
+      }
+    },
+    {
+      "item_basic": {
+        "itemid": 112233445,
+        "shopid": 778899,
+        "name": "Rexus Daxa Air IV Wireless Gaming Mouse",
+        "price": 54900000000,
+        "price_before_discount": 0,
+        "historical_sold": 2150,
+        "shop_name": "Rexus Indonesia",
+        "shop_location": "KAB. TANGERANG",
+        "item_rating": {
+          "rating_star": 4.82
+        }
+      }
+    }
+  ]
+}

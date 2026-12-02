@@ -1,0 +1,55 @@
+{
+  "data": {
+    "ace_search_product_v4": {
+      "header": {
+        "totalData": 2480
+      },
+      "data": {
+        "products": [
+          {
+            "id": 2148901234,
+            "name": "Keychron K2 Pro QMK/VIA Mechanical Keyboard Wireless",
+            "price": "Rp1.599.000",
+            "priceInt": 1599000,
+            "originalPrice": "Rp1.899.000",
+            "ratingAverage": "4.9",
+            "countSold": 412,
+            "url": "https://www.tokopedia.com/keychron-id/keychron-k2-pro-qmk-via-mechanical-keyboard",
+            "shop": {
+              "name": "Keychron Official Indonesia",
+              "city": "Jakarta Pusat"
+            }
+          },
+          {
+            "id": 3190045678,
+            "name": "Fantech Maxfit67 Wireless Hot-Swap Mechanical Keyboard",
+            "price": "Rp749.000",
+            "priceInt": 749000,
+            "originalPrice": "",
+            "ratingAverage": "4.8",
+            "countSold": 1280,
+            "url": "https://www.tokopedia.com/fantech-id/fantech-maxfit67-wireless",
+            "shop": {
+              "name": "Fantech Official Store",
+              "city": "Kota Tangerang"
+            }
+          },
+          {
+            "id": 4012398765,
+            "name": "Keycap PBT Dye-Sub Minimalist Indonesia Layout",
+            "price": "Rp245.000",
+            "priceInt": 245000,
+            "originalPrice": "Rp299.000",
+            "ratingAverage": "",
+            "countSold": 0,
+            "url": "https://www.tokopedia.com/mech-indo/keycap-pbt-dye-sub-minimalist",
+            "shop": {
+              "name": "Mech Indo Workshop",
+              "city": "Bandung"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

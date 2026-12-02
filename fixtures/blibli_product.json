@@ -1,0 +1,40 @@
+{
+  "code": 200,
+  "status": "OK",
+  "data": {
+    "id": "ps--SAM-60045-01234",
+    "name": "Samsung Galaxy S24 FE 8/256GB Garansi Resmi SEIN",
+    "url": "/p/samsung-galaxy-s24-fe-8-256gb/ps--SAM-60045-01234",
+    "price": {
+      "offered": 8999000,
+      "listed": 9999000
+    },
+    "stock": 18,
+    "soldCount": 310,
+    "category": "Handphone & Tablet / Smartphone",
+    "description": "Layar Dynamic AMOLED 2X 6.7 inci 120Hz, Exynos 2400e, garansi resmi Samsung Indonesia.",
+    "merchant": {
+      "name": "Samsung Official Store",
+      "location": "Kota Jakarta Selatan"
+    },
+    "review": {
+      "absoluteRating": 4.9,
+      "count": 94
+    },
+    "images": [
+      "https://www.static-src.com/wcsstore/Indraprastha/images/catalog/full/s24-fe-graphite.jpg"
+    ],
+    "variants": [
+      {
+        "name": "Graphite 8/256GB",
+        "price": 8999000,
+        "stock": 10
+      },
+      {
+        "name": "Blue 8/256GB",
+        "price": 8999000,
+        "stock": 8
+      }
+    ]
+  }
+}

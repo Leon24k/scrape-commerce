@@ -1,0 +1,43 @@
+{
+  "code": 200,
+  "status": "OK",
+  "data": {
+    "paging": {
+      "total_item": 612
+    },
+    "products": [
+      {
+        "formattedId": "ps--SAM-60045-01234",
+        "name": "Samsung Galaxy S24 FE 8/256GB Garansi Resmi SEIN",
+        "price": {
+          "minPrice": 8999000,
+          "strikeThroughPriceDisplay": "Rp9.999.000"
+        },
+        "review": {
+          "absoluteRating": 4.9,
+          "count": 94
+        },
+        "soldCount": 310,
+        "merchantName": "Samsung Official Store",
+        "location": "Kota Jakarta Selatan",
+        "url": "/p/samsung-galaxy-s24-fe-8-256gb/ps--SAM-60045-01234"
+      },
+      {
+        "formattedId": "ps--ANR-70012-09911",
+        "name": "Anker Nano II 65W GaN II Fast Charger USB-C",
+        "price": {
+          "minPrice": 499000,
+          "strikeThroughPriceDisplay": null
+        },
+        "review": {
+          "absoluteRating": 4.85,
+          "count": 215
+        },
+        "soldCount": 940,
+        "merchantName": "Anker Flagship Store",
+        "location": "Kota Bekasi",
+        "url": "/p/anker-nano-ii-65w-gan/ps--ANR-70012-09911"
+      }
+    ]
+  }
+}
