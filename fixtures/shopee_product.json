@@ -1,0 +1,39 @@
+{
+  "data": {
+    "item": {
+      "item_id": 987654321,
+      "shop_id": 123456,
+      "title": "Logitech MX Master 3S Wireless Performance Mouse",
+      "price": 149900000000,
+      "price_before_discount": 169900000000,
+      "stock": 62,
+      "historical_sold": 830,
+      "description": "Sensor 8000 DPI, klik senyap Quiet Clicks, dan scroll MagSpeed elektromagnetik.",
+      "category_name": "Komputer & Aksesoris / Mouse",
+      "images": [
+        "id-11134207-7r98o-mxmaster3s-graphite",
+        "id-11134207-7r98o-mxmaster3s-palegray"
+      ],
+      "item_rating": {
+        "rating_star": 4.95,
+        "total_rating_count": 390
+      },
+      "models": [
+        {
+          "name": "Graphite",
+          "price": 149900000000,
+          "stock": 40
+        },
+        {
+          "name": "Pale Gray",
+          "price": 149900000000,
+          "stock": 22
+        }
+      ]
+    },
+    "shop_detailed": {
+      "name": "Logitech Official Shop",
+      "shop_location": "KOTA JAKARTA BARAT"
+    }
+  }
+}
