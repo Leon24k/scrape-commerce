@@ -1,51 +1,52 @@
 {
   "data": {
-    "ace_search_product_v4": {
+    "searchProductV5": {
       "header": {
-        "totalData": 2480
+        "totalData": 45294,
+        "responseCode": 0
       },
       "data": {
         "products": [
           {
-            "id": 2148901234,
-            "name": "Keychron K2 Pro QMK/VIA Mechanical Keyboard Wireless",
-            "price": "Rp1.599.000",
-            "priceInt": 1599000,
-            "originalPrice": "Rp1.899.000",
-            "ratingAverage": "4.9",
-            "countSold": 412,
-            "url": "https://www.tokopedia.com/keychron-id/keychron-k2-pro-qmk-via-mechanical-keyboard",
+            "id": 13052767863,
+            "name": "Sades Ryunix FO104 / FO-104 Mechanical Gaming Keyboard Fullsize FO 104",
+            "url": "https://www.tokopedia.com/clover-gaming/sades-ryunix-fo104-fo-104-mechanical-gaming-keyboard-fullsize-fo-104-blue-switch-32c26?extParam=ivf%3Dfalse%26keyword%3Dkeyboard%26src%3Dsearch%26whid%3D709918",
+            "price": {
+              "text": "Rp575.000",
+              "number": 575000
+            },
             "shop": {
-              "name": "Keychron Official Indonesia",
-              "city": "Jakarta Pusat"
-            }
-          },
-          {
-            "id": 3190045678,
-            "name": "Fantech Maxfit67 Wireless Hot-Swap Mechanical Keyboard",
-            "price": "Rp749.000",
-            "priceInt": 749000,
-            "originalPrice": "",
-            "ratingAverage": "4.8",
-            "countSold": 1280,
-            "url": "https://www.tokopedia.com/fantech-id/fantech-maxfit67-wireless",
-            "shop": {
-              "name": "Fantech Official Store",
-              "city": "Kota Tangerang"
-            }
-          },
-          {
-            "id": 4012398765,
-            "name": "Keycap PBT Dye-Sub Minimalist Indonesia Layout",
-            "price": "Rp245.000",
-            "priceInt": 245000,
-            "originalPrice": "Rp299.000",
-            "ratingAverage": "",
-            "countSold": 0,
-            "url": "https://www.tokopedia.com/mech-indo/keycap-pbt-dye-sub-minimalist",
-            "shop": {
-              "name": "Mech Indo Workshop",
+              "id": 1439654,
+              "name": "Clover Gaming Indonesia",
               "city": "Bandung"
+            }
+          },
+          {
+            "id": 103319954821,
+            "name": "GAMEN TITAN  10 Mechanical Keyboard  Dengan Custom Silver Switch Respons Tercepat ,82 Keys Anti Ghosting, RGB Light - Garansi 1 Tahun",
+            "url": "https://www.tokopedia.com/gamen-pc-indonesia/gamen-titan-10-mechanical-keyboard-dengan-custom-silver-switch-respons-tercepat-82-keys-anti-ghosting-rgb-light-garansi-1-tahun-1735354924963955792-1735354851649553488?extParam=ivf%3Dfalse%26keyword%3Dmechanical+keyboard%26search_id%3D202612131640414F6FFE13A5D75B03F55V%26src%3Dsearch",
+            "price": {
+              "text": "Rp319.500",
+              "number": 319500
+            },
+            "shop": {
+              "id": 7495960077745883216,
+              "name": "Gamen PC Indonesia",
+              "city": "Kab. Tangerang"
+            }
+          },
+          {
+            "id": 4915357413,
+            "name": "PULSAR PCMK TKL ANSI BAREBONE 81 KEYS MECHANICAL KEYBOARD GAMING",
+            "url": "https://www.tokopedia.com/winskamera/pulsar-pcmk-tkl-ansi-barebone-81-keys-mechanical-keyboard-gaming-hitam?extParam=ivf%3Dfalse%26keyword%3Dmechanical+keyboard%26search_id%3D202612131640414F6FFE13A5D75B03F55V%26src%3Dsearch",
+            "price": {
+              "text": "Rp869.000",
+              "number": 869000
+            },
+            "shop": {
+              "id": 467718,
+              "name": "WINS OFFICIAL STORE",
+              "city": "Jakarta Utara"
             }
           }
         ]

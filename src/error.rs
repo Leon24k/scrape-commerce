@@ -13,6 +13,13 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         id: String,
     },
+    #[error("no {marketplace} cookies were found")]
+    NoCookies { marketplace: Marketplace },
+    #[error("no usable {marketplace} cookies: {message}")]
+    InvalidCookies {
+        marketplace: Marketplace,
+        message: String,
+    },
     #[error("user agent is empty")]
     EmptyUserAgent,
     #[error("unknown marketplace `{0}`")]
@@ -24,10 +31,12 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         id: String,
     },
-    #[error("live fetch for {marketplace} is not implemented")]
-    LiveNotImplemented {
+    #[error("{marketplace} did not answer in time")]
+    Timeout { marketplace: Marketplace },
+    #[error("request to {marketplace} failed: {message}")]
+    Network {
         marketplace: Marketplace,
-        min_interval: Duration,
+        message: String,
     },
     #[error("{marketplace} rate limited the request")]
     RateLimited {

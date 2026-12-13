@@ -1,9 +1,8 @@
 use std::collections::HashMap;
-use std::str::FromStr;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use reqwest::header::{HeaderName, HeaderValue};
+use reqwest::header::HeaderValue;
 
 use crate::config::{Config, Mode};
 use crate::error::ScrapeError;
@@ -49,8 +48,8 @@ impl RateLimiter {
 
 pub(crate) struct Pipeline {
     mode: Mode,
-    min_interval: Duration,
     client: reqwest::Client,
+    cookies: HashMap<Marketplace, HeaderValue>,
     limiter: RateLimiter,
 }
 
@@ -58,9 +57,9 @@ impl Pipeline {
     pub(crate) fn new(config: Config) -> Self {
         Self {
             mode: config.mode,
-            min_interval: config.min_interval,
             limiter: RateLimiter::new(config.min_interval),
             client: config.client,
+            cookies: config.cookies,
         }
     }
 
@@ -70,37 +69,66 @@ impl Pipeline {
         request: HttpRequest,
         fixture: &'static [u8],
     ) -> Result<Vec<u8>, ScrapeError> {
-        match self.mode {
-            Mode::Fixture => classify(marketplace, HttpResponse::ok(fixture.to_vec())),
+        let response = match self.mode {
+            Mode::Fixture => HttpResponse::ok(fixture.to_vec()),
             Mode::Live => {
                 self.limiter.wait(marketplace).await;
-                check_request(&self.client, request)?;
-                Err(ScrapeError::LiveNotImplemented {
-                    marketplace,
-                    min_interval: self.min_interval,
-                })
+                let cookies = self.cookies.get(&marketplace).cloned();
+                send(&self.client, marketplace, request, cookies).await?
             }
-        }
+        };
+        classify(marketplace, response)
     }
 }
 
-fn check_request(client: &reqwest::Client, request: HttpRequest) -> Result<(), ScrapeError> {
+pub(crate) async fn send(
+    client: &reqwest::Client,
+    marketplace: Marketplace,
+    request: HttpRequest,
+    cookies: Option<HeaderValue>,
+) -> Result<HttpResponse, ScrapeError> {
+    let failed = |err: reqwest::Error| {
+        if err.is_timeout() {
+            ScrapeError::Timeout { marketplace }
+        } else {
+            ScrapeError::Network {
+                marketplace,
+                message: root_cause(&err),
+            }
+        }
+    };
     let mut builder = match request.method {
         HttpMethod::Get => client.get(request.url),
         HttpMethod::Post => client.post(request.url),
     };
     for (name, value) in request.headers {
-        let header_name = HeaderName::from_str(&name)
-            .map_err(|err| ScrapeError::Http(format!("invalid header name {name}: {err}")))?;
-        let header_value = HeaderValue::from_str(&value)
-            .map_err(|err| ScrapeError::Http(format!("invalid header value for {name}: {err}")))?;
-        builder = builder.header(header_name, header_value);
+        builder = builder.header(name, value);
+    }
+    if let Some(cookies) = cookies {
+        builder = builder.header(reqwest::header::COOKIE, cookies);
     }
     if let Some(body) = request.body {
         builder = builder.body(body);
     }
-    builder
-        .build()
-        .map_err(|err| ScrapeError::Http(err.to_string()))?;
-    Ok(())
+    let response = builder.send().await.map_err(failed)?;
+    let status = response.status().as_u16();
+    let retry_after_secs = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse().ok());
+    let body = response.bytes().await.map_err(failed)?.to_vec();
+    Ok(HttpResponse {
+        status,
+        retry_after_secs,
+        body,
+    })
+}
+
+fn root_cause(err: &reqwest::Error) -> String {
+    let mut cause: &dyn std::error::Error = err;
+    while let Some(next) = cause.source() {
+        cause = next;
+    }
+    cause.to_string()
 }

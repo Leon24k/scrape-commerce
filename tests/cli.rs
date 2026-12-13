@@ -3,9 +3,12 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+const TOKOPEDIA_ID: &str = "clover-gaming/sades-ryunix-fo104-fo-104-mechanical-gaming-keyboard-fullsize-fo-104-blue-switch-32c26";
+
 fn run(args: &[&str]) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_scrape-commerce"))
         .args(args)
+        .env_remove("SCRAPE_COMMERCE_COOKIE_FILE")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -61,8 +64,8 @@ fn offline_search_writes_json_to_stdout_and_the_table_to_stderr() {
     let hits = hits.as_array().unwrap();
     assert_eq!(hits.len(), 2);
     assert_eq!(hits[0]["marketplace"], "tokopedia");
-    assert_eq!(hits[0]["id"], "2148901234");
-    assert_eq!(hits[0]["price_idr"], 1_599_000);
+    assert_eq!(hits[0]["id"], TOKOPEDIA_ID);
+    assert_eq!(hits[0]["price_idr"], 575_000);
 
     let pretty = run(&[
         "search",
@@ -101,12 +104,12 @@ fn offline_product_writes_json_and_optional_table() {
         "--marketplace",
         "tokopedia",
         "--id",
-        "2148901234",
+        TOKOPEDIA_ID,
     ]);
     assert!(plain.status.success(), "stderr {}", text(&plain.stderr));
     assert!(plain.stderr.is_empty());
     let product: serde_json::Value = serde_json::from_slice(plain.stdout.trim_ascii()).unwrap();
-    assert_eq!(product["seller"], "Keychron Official Indonesia");
+    assert_eq!(product["seller"], "Clover Gaming Indonesia");
 
     let shopee = run(&[
         "product",
@@ -137,36 +140,7 @@ fn offline_product_writes_json_and_optional_table() {
 }
 
 #[test]
-fn live_fails_fast_and_bad_args_fail_before_a_fetch() {
-    let live = run(&[
-        "--live",
-        "--rate-limit-ms",
-        "30000",
-        "search",
-        "--marketplace",
-        "tokopedia",
-        "--query",
-        "keyboard",
-        "--limit",
-        "1",
-    ]);
-    assert_eq!(live.status.code(), Some(1));
-    assert!(live.stdout.is_empty());
-    assert!(text(&live.stderr).contains("not implemented"));
-
-    let live_product = run(&[
-        "--live",
-        "--rate-limit-ms",
-        "30000",
-        "product",
-        "--marketplace",
-        "shopee",
-        "--id",
-        "123456.987654321",
-    ]);
-    assert_eq!(live_product.status.code(), Some(1));
-    assert!(text(&live_product.stderr).contains("not implemented"));
-
+fn bad_args_fail_before_a_fetch() {
     for args in [
         &[
             "search",
@@ -204,4 +178,25 @@ fn live_fails_fast_and_bad_args_fail_before_a_fetch() {
     let bad_id = run(&["product", "--marketplace", "shopee", "--id", "987654321"]);
     assert_eq!(bad_id.status.code(), Some(1));
     assert!(text(&bad_id.stderr).contains("invalid product id"));
+
+    let offline = run(&[
+        "--cookie-file",
+        "/nonexistent/cookies.txt",
+        "search",
+        "--marketplace",
+        "tokopedia",
+        "--query",
+        "keyboard",
+    ]);
+    assert!(offline.status.success(), "{}", text(&offline.stderr));
+
+    let numeric = run(&[
+        "product",
+        "--marketplace",
+        "tokopedia",
+        "--id",
+        "13052767863",
+    ]);
+    assert_eq!(numeric.status.code(), Some(1));
+    assert!(text(&numeric.stderr).contains("invalid product id"));
 }

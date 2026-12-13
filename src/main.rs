@@ -1,7 +1,11 @@
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use scrape_commerce::{Catalog, Config, Limit, Marketplace, Product, ProductId, Query, SearchHit};
+use scrape_commerce::{
+    Catalog, Config, Limit, Marketplace, Product, ProductId, Query, ScrapeError, SearchHit,
+};
+
+const DEFAULT_USER_AGENT: &str = "scrape-commerce/0.1";
 
 #[derive(Parser)]
 #[command(
@@ -13,12 +17,22 @@ struct Cli {
     #[arg(long, global = true)]
     live: bool,
 
-    #[arg(long, global = true, default_value = "scrape-commerce/0.1")]
+    #[arg(long, global = true, default_value = DEFAULT_USER_AGENT)]
     user_agent: String,
 
     /// Minimum spacing between live requests for one marketplace, in milliseconds.
     #[arg(long, global = true, default_value_t = 1000)]
     rate_limit_ms: u64,
+
+    /// Your own logged-in browser session for the requested marketplace: a file holding
+    /// the Cookie header or a Netscape cookies.txt export. Used with --live.
+    #[arg(
+        long,
+        global = true,
+        env = "SCRAPE_COMMERCE_COOKIE_FILE",
+        value_name = "PATH"
+    )]
+    cookie_file: Option<std::path::PathBuf>,
 
     /// Write a readable table to stderr. JSON still goes to stdout.
     #[arg(long, global = true)]
@@ -50,19 +64,63 @@ enum Command {
 
 #[tokio::main]
 async fn main() {
-    if let Err(err) = run().await {
+    let cli = Cli::parse();
+    let hints = Hints {
+        default_agent: cli.user_agent == DEFAULT_USER_AGENT,
+        has_cookies: cli.cookie_file.is_some(),
+    };
+    if let Err(err) = run(cli).await {
         eprintln!("{err}");
+        if let Some(hint) = hints.for_error(err.as_ref()) {
+            eprintln!("hint: {hint}");
+        }
         std::process::exit(1);
     }
 }
 
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let cli = Cli::parse();
+struct Hints {
+    default_agent: bool,
+    has_cookies: bool,
+}
+
+impl Hints {
+    fn for_error(&self, err: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+        match err.downcast_ref::<ScrapeError>()? {
+            ScrapeError::Timeout { .. } if self.default_agent => {
+                Some("some shops drop requests without a browser user agent; pass --user-agent")
+            }
+            ScrapeError::Blocked { .. } if !self.has_cookies => Some(
+                "this is usually a bot challenge; a logged-in session may help, see --cookie-file",
+            ),
+            _ => None,
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let interval = Duration::from_millis(cli.rate_limit_ms);
     let config = if cli.live {
         Config::live(&cli.user_agent, interval)?
     } else {
         Config::fixture(&cli.user_agent, interval)?
+    };
+    let marketplace = match &cli.command {
+        Command::Search { marketplace, .. } | Command::Product { marketplace, .. } => *marketplace,
+    };
+    let config = match cli.cookie_file.as_deref().filter(|_| cli.live) {
+        Some(path) => {
+            let cookies = std::fs::read_to_string(path)
+                .map_err(|err| format!("cannot read cookie file {}: {err}", path.display()))?;
+            match config.clone().with_cookies(marketplace, &cookies) {
+                // A browser export covers many sites. One without this shop is not an error.
+                Err(ScrapeError::NoCookies { .. }) if cookies.contains('\t') => {
+                    eprintln!("note: {} has no {marketplace} cookies", path.display());
+                    config
+                }
+                other => other?,
+            }
+        }
+        None => config,
     };
     let catalog = Catalog::new(config);
 

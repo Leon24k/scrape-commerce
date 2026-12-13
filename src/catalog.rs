@@ -44,16 +44,23 @@ impl Catalog {
         let marketplace = id.marketplace();
         let adapter = self.adapter(marketplace)?;
         let request = adapter.build_product(id)?;
+        let not_found = || ScrapeError::NotFound {
+            marketplace,
+            id: id.as_str().to_owned(),
+        };
         let body = self
             .pipeline
             .execute(marketplace, request, adapter.fixture(Operation::Product))
-            .await?;
+            .await
+            .map_err(|err| match err {
+                ScrapeError::HttpStatus { status, .. } if adapter.product_is_missing(status) => {
+                    not_found()
+                }
+                other => other,
+            })?;
         let product = adapter.parse_product(&body)?;
         if product.id() != id {
-            return Err(ScrapeError::NotFound {
-                marketplace,
-                id: id.as_str().to_owned(),
-            });
+            return Err(not_found());
         }
         Ok(product)
     }
