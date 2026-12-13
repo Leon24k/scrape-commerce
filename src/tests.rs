@@ -11,15 +11,11 @@ use crate::transport::RateLimiter;
 use crate::{Catalog, Config, Idr, Marketplace, ProductId, Query, ScrapeError};
 
 const AGENT: &str = "scrape-commerce/test";
+const TOKOPEDIA_ID: &str = "clover-gaming/sades-ryunix-fo104-fo-104-mechanical-gaming-keyboard-fullsize-fo-104-blue-switch-32c26";
+const TOKOPEDIA_URL: &str = "https://www.tokopedia.com/clover-gaming/sades-ryunix-fo104-fo-104-mechanical-gaming-keyboard-fullsize-fo-104-blue-switch-32c26";
 
-fn catalog(live: bool, rate_ms: u64) -> Catalog {
-    let interval = Duration::from_millis(rate_ms);
-    let config = if live {
-        Config::live(AGENT, interval).unwrap()
-    } else {
-        Config::fixture(AGENT, interval).unwrap()
-    };
-    Catalog::new(config)
+fn catalog(rate_ms: u64) -> Catalog {
+    Catalog::new(Config::fixture(AGENT, Duration::from_millis(rate_ms)).unwrap())
 }
 
 fn limit(value: u16) -> Limit {
@@ -58,7 +54,7 @@ fn limit_rejects_values_outside_1_to_100() {
 }
 
 #[test]
-fn shopee_product_id_must_be_shop_and_item() {
+fn product_ids_follow_each_shop() {
     assert!(ProductId::try_new(Marketplace::Shopee, "123456.987654321").is_ok());
     assert_eq!(
         ProductId::try_new(Marketplace::Shopee, " 123456.987654321 ")
@@ -72,6 +68,24 @@ fn shopee_product_id_must_be_shop_and_item() {
                 ProductId::try_new(Marketplace::Shopee, raw),
                 Err(ScrapeError::InvalidProductId {
                     marketplace: Marketplace::Shopee,
+                    ..
+                })
+            ),
+            "{raw}"
+        );
+    }
+    for raw in [
+        "13052767863",
+        "shop/",
+        "/slug",
+        "shop/slug/extra",
+        "shop/slug?x=1",
+    ] {
+        assert!(
+            matches!(
+                ProductId::try_new(Marketplace::Tokopedia, raw),
+                Err(ScrapeError::InvalidProductId {
+                    marketplace: Marketplace::Tokopedia,
                     ..
                 })
             ),
@@ -164,7 +178,7 @@ fn search_requests_follow_each_shop() {
     assert_eq!(tokopedia.method, HttpMethod::Post);
     assert_eq!(
         tokopedia.url.as_str(),
-        "https://gql.tokopedia.com/graphql/SearchProductQueryV4"
+        "https://gql.tokopedia.com/graphql/SearchProductV5Query"
     );
     assert!(
         tokopedia
@@ -174,7 +188,7 @@ fn search_requests_follow_each_shop() {
     );
     let payload: serde_json::Value =
         serde_json::from_slice(tokopedia.body.as_ref().unwrap()).unwrap();
-    assert_eq!(payload["operationName"], "SearchProductQueryV4");
+    assert_eq!(payload["operationName"], "SearchProductV5Query");
     let params = payload["variables"]["params"].as_str().unwrap();
     assert!(params.contains("kopi"), "{params}");
     assert!(params.contains("rows=5"), "{params}");
@@ -210,16 +224,14 @@ fn search_requests_follow_each_shop() {
 
 #[test]
 fn product_requests_carry_the_id() {
-    let tokopedia = ProductId::try_new(Marketplace::Tokopedia, "2148901234").unwrap();
+    let tokopedia =
+        ProductId::try_new(Marketplace::Tokopedia, "kopi-kita/arabika-gayo-250g").unwrap();
     let request = Tokopedia.build_product(&tokopedia).unwrap();
-    assert_eq!(request.method, HttpMethod::Post);
+    assert_eq!(request.method, HttpMethod::Get);
     assert_eq!(
         request.url.as_str(),
-        "https://gql.tokopedia.com/graphql/PDPBasicInfoQuery"
+        "https://www.tokopedia.com/kopi-kita/arabika-gayo-250g"
     );
-    let payload: serde_json::Value =
-        serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
-    assert_eq!(payload["variables"]["productID"], "2148901234");
 
     let shopee = ProductId::try_new(Marketplace::Shopee, "123456.987654321").unwrap();
     let request = Shopee.build_product(&shopee).unwrap();
@@ -260,16 +272,16 @@ fn malformed_search_json_is_a_parse_error() {
 }
 
 #[test]
-fn tokopedia_search_accepts_a_rupiah_label_without_price_int() {
+fn tokopedia_search_accepts_a_rupiah_label_and_drops_tracking_params() {
     let body = br#"{
         "data": {
-            "ace_search_product_v4": {
+            "searchProductV5": {
                 "data": {
                     "products": [{
                         "id": 42,
                         "name": "Label Only",
-                        "price": "Rp12.500",
-                        "url": "https://www.tokopedia.com/shop/label-only"
+                        "price": { "text": "Rp12.500", "number": 0 },
+                        "url": "https://www.tokopedia.com/shop/label-only?extParam=src%3Dsearch"
                     }]
                 }
             }
@@ -277,20 +289,24 @@ fn tokopedia_search_accepts_a_rupiah_label_without_price_int() {
     }"#;
     let hits = Tokopedia.parse_search(body, limit(5)).unwrap();
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].id().as_str(), "42");
+    assert_eq!(hits[0].id().as_str(), "shop/label-only");
     assert_eq!(hits[0].price(), Idr::from_rupiah(12_500));
+    assert_eq!(
+        hits[0].url().as_str(),
+        "https://www.tokopedia.com/shop/label-only"
+    );
 }
 
 #[test]
 fn tokopedia_search_rejects_an_empty_title() {
     let body = br#"{
         "data": {
-            "ace_search_product_v4": {
+            "searchProductV5": {
                 "data": {
                     "products": [{
                         "id": 7,
                         "name": "  ",
-                        "priceInt": 1000,
+                        "price": { "text": "Rp1.000", "number": 1000 },
                         "url": "https://www.tokopedia.com/shop/blank"
                     }]
                 }
@@ -308,9 +324,37 @@ fn tokopedia_search_rejects_an_empty_title() {
     ));
 }
 
+#[test]
+fn tokopedia_product_page_reads_inline_prices_and_rejects_pages_without_data() {
+    let page = br#"<html><script>window.__cache={
+        "pdpBasicInfo9": {"shopName": "Kopi Kita", "url": "https://www.tokopedia.com/kopi-kita/arabika-gayo-250g"},
+        "content": {"name": "Arabika Gayo 250g", "price": {"value": 85000}}
+    };</script></html>"#;
+    let product = Tokopedia.parse_product(page).unwrap();
+    assert_eq!(product.id().as_str(), "kopi-kita/arabika-gayo-250g");
+    assert_eq!(product.title(), "Arabika Gayo 250g");
+    assert_eq!(product.price(), Idr::from_rupiah(85_000));
+    assert_eq!(product.seller(), "Kopi Kita");
+
+    for page in [
+        &b"<html><body>challenge</body></html>"[..],
+        &b"<script>window.__cache={\"ROOT_QUERY\":{}};</script>"[..],
+        &b"<script>window.__cache={not json"[..],
+    ] {
+        assert!(matches!(
+            Tokopedia.parse_product(page),
+            Err(ScrapeError::Parse {
+                marketplace: Marketplace::Tokopedia,
+                operation: "product",
+                ..
+            })
+        ));
+    }
+}
+
 #[tokio::test]
 async fn fixture_search_returns_each_shop_snapshot_up_to_the_limit() {
-    let catalog = catalog(false, 1000);
+    let catalog = catalog(1000);
     let query = Query::try_new("not-in-titles").unwrap();
 
     let tokopedia = catalog
@@ -319,22 +363,24 @@ async fn fixture_search_returns_each_shop_snapshot_up_to_the_limit() {
         .unwrap();
     assert_eq!(tokopedia.len(), 3);
     assert!(!tokopedia[0].title().contains("not-in-titles"));
-    assert_eq!(tokopedia[0].id().as_str(), "2148901234");
+    assert_eq!(tokopedia[0].id().as_str(), TOKOPEDIA_ID);
     assert_eq!(
         tokopedia[0].title(),
-        "Keychron K2 Pro QMK/VIA Mechanical Keyboard Wireless"
+        "Sades Ryunix FO104 / FO-104 Mechanical Gaming Keyboard Fullsize FO 104"
     );
-    assert_eq!(tokopedia[0].price(), Idr::from_rupiah(1_599_000));
+    assert_eq!(tokopedia[0].price(), Idr::from_rupiah(575_000));
+    assert_eq!(tokopedia[0].url().as_str(), TOKOPEDIA_URL);
+    assert_eq!(tokopedia[1].price(), Idr::from_rupiah(319_500));
+    assert!(tokopedia[2].id().as_str().starts_with("winskamera/"));
     assert_eq!(
-        tokopedia[0].url().as_str(),
-        "https://www.tokopedia.com/keychron-id/keychron-k2-pro-qmk-via-mechanical-keyboard"
-    );
-    assert_eq!(tokopedia[1].price(), Idr::from_rupiah(749_000));
-    assert_eq!(tokopedia[2].id().as_str(), "4012398765");
-    assert_eq!(tokopedia[2].price(), Idr::from_rupiah(245_000));
-    assert_eq!(
-        serde_json::to_string(&tokopedia[..1]).unwrap(),
-        r#"[{"marketplace":"tokopedia","id":"2148901234","title":"Keychron K2 Pro QMK/VIA Mechanical Keyboard Wireless","price_idr":1599000,"url":"https://www.tokopedia.com/keychron-id/keychron-k2-pro-qmk-via-mechanical-keyboard"}]"#
+        serde_json::to_value(&tokopedia[0]).unwrap(),
+        serde_json::json!({
+            "marketplace": "tokopedia",
+            "id": TOKOPEDIA_ID,
+            "title": "Sades Ryunix FO104 / FO-104 Mechanical Gaming Keyboard Fullsize FO 104",
+            "price_idr": 575_000,
+            "url": TOKOPEDIA_URL,
+        })
     );
 
     let first = catalog
@@ -342,7 +388,7 @@ async fn fixture_search_returns_each_shop_snapshot_up_to_the_limit() {
         .await
         .unwrap();
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].id().as_str(), "2148901234");
+    assert_eq!(first[0].id().as_str(), TOKOPEDIA_ID);
 
     let shopee = catalog
         .search(Marketplace::Shopee, &query, limit(10))
@@ -384,15 +430,15 @@ async fn fixture_search_returns_each_shop_snapshot_up_to_the_limit() {
 
 #[tokio::test]
 async fn fixture_product_returns_each_shop_snapshot() {
-    let catalog = catalog(false, 1000);
+    let catalog = catalog(1000);
     let expected = [
         (
             Marketplace::Tokopedia,
-            "2148901234",
-            "Keychron K2 Pro QMK/VIA Mechanical Keyboard Wireless",
-            1_599_000_u64,
-            "https://www.tokopedia.com/keychron-id/keychron-k2-pro-qmk-via-mechanical-keyboard",
-            "Keychron Official Indonesia",
+            TOKOPEDIA_ID,
+            "Sades Ryunix FO104 / FO-104 Mechanical Gaming Keyboard Fullsize FO 104 - Blue Switch",
+            575_000_u64,
+            TOKOPEDIA_URL,
+            "Clover Gaming Indonesia",
         ),
         (
             Marketplace::Shopee,
@@ -422,19 +468,26 @@ async fn fixture_product_returns_each_shop_snapshot() {
         assert_eq!(product.seller(), seller);
     }
 
-    let id = ProductId::try_new(Marketplace::Tokopedia, "2148901234").unwrap();
+    let id = ProductId::try_new(Marketplace::Tokopedia, TOKOPEDIA_ID).unwrap();
     let product = catalog.product(&id).await.unwrap();
     assert_eq!(
-        serde_json::to_string(&product).unwrap(),
-        r#"{"marketplace":"tokopedia","id":"2148901234","title":"Keychron K2 Pro QMK/VIA Mechanical Keyboard Wireless","price_idr":1599000,"url":"https://www.tokopedia.com/keychron-id/keychron-k2-pro-qmk-via-mechanical-keyboard","seller":"Keychron Official Indonesia"}"#
+        serde_json::to_value(&product).unwrap(),
+        serde_json::json!({
+            "marketplace": "tokopedia",
+            "id": TOKOPEDIA_ID,
+            "title": "Sades Ryunix FO104 / FO-104 Mechanical Gaming Keyboard Fullsize FO 104 - Blue Switch",
+            "price_idr": 575_000,
+            "url": TOKOPEDIA_URL,
+            "seller": "Clover Gaming Indonesia",
+        })
     );
 }
 
 #[tokio::test]
-async fn missing_product_live_mode_and_empty_agent_stay_offline() {
-    let offline = catalog(false, 1000);
+async fn missing_product_and_empty_agent_fail_offline() {
+    let offline = catalog(1000);
     let missing = [
-        (Marketplace::Tokopedia, "999"),
+        (Marketplace::Tokopedia, "some-shop/some-product"),
         (Marketplace::Shopee, "1.2"),
         (Marketplace::Blibli, "missing"),
     ];
@@ -452,23 +505,6 @@ async fn missing_product_live_mode_and_empty_agent_stay_offline() {
             "{marketplace}"
         );
     }
-
-    let live = catalog(true, 250);
-    let err = live
-        .search(
-            Marketplace::Shopee,
-            &Query::try_new("mouse").unwrap(),
-            limit(2),
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(
-        err,
-        ScrapeError::LiveNotImplemented {
-            marketplace: Marketplace::Shopee,
-            min_interval,
-        } if min_interval == Duration::from_millis(250)
-    ));
 
     assert!(matches!(
         Config::fixture("  ", Duration::from_millis(1)),
@@ -500,4 +536,25 @@ async fn rate_limiter_paces_one_shop_and_not_the_others() {
         waited >= Duration::from_millis(180),
         "same shop was not paced: {waited:?}"
     );
+}
+
+/// Hits the real site. Run with `cargo test -- --ignored`.
+#[tokio::test]
+#[ignore = "needs network access to tokopedia.com"]
+async fn live_tokopedia_search_then_product_agree() {
+    const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let catalog = Catalog::new(Config::live(BROWSER, Duration::from_secs(1)).unwrap());
+    let hits = catalog
+        .search(
+            Marketplace::Tokopedia,
+            &Query::try_new("keyboard").unwrap(),
+            limit(3),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 3);
+    let product = catalog.product(hits[0].id()).await.unwrap();
+    assert_eq!(product.id(), hits[0].id());
+    assert_eq!(product.url(), hits[0].url());
+    assert!(product.price().rupiah() > 0);
 }

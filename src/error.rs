@@ -24,17 +24,21 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         id: String,
     },
-    #[error("live fetch for {marketplace} is not implemented")]
-    LiveNotImplemented {
+    #[error(
+        "{marketplace} did not answer in time; it may be dropping this user agent (see --user-agent)"
+    )]
+    Timeout { marketplace: Marketplace },
+    #[error("request to {marketplace} failed: {message}")]
+    Network {
         marketplace: Marketplace,
-        min_interval: Duration,
+        message: String,
     },
     #[error("{marketplace} rate limited the request")]
     RateLimited {
         marketplace: Marketplace,
         retry_after: Option<Duration>,
     },
-    #[error("{marketplace} blocked the request with HTTP {status}")]
+    #[error("{marketplace} blocked the request with HTTP {status} (bot challenge)")]
     Blocked {
         marketplace: Marketplace,
         status: u16,
