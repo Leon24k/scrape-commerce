@@ -27,6 +27,12 @@ pub enum ScrapeError {
     InvalidMarketplace(String),
     #[error("limit {0} is outside 1..=100")]
     InvalidLimit(u16),
+    #[error("{marketplace} returns at most {max} results per request; limit {limit} is too high")]
+    LimitTooHigh {
+        marketplace: Marketplace,
+        limit: u16,
+        max: u16,
+    },
     #[error("page {0} is outside 1..=500")]
     InvalidPage(u16),
     #[error("unknown sort `{0}`; use relevance, price-asc, or price-desc")]

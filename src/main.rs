@@ -177,11 +177,11 @@ type Failure = Box<dyn std::error::Error>;
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
-    let hints = Hints {
+    let mut hints = Hints {
         custom_agent: cli.user_agent.is_some(),
-        has_cookies: cli.cookie_file.is_some(),
+        ..Hints::default()
     };
-    if let Err(err) = run(cli, &hints).await {
+    if let Err(err) = run(cli, &mut hints).await {
         eprintln!("{err}");
         if let Some(hint) = err
             .downcast_ref::<ScrapeError>()
@@ -193,10 +193,13 @@ async fn main() {
     }
 }
 
-/// Advice that depends on which flags the user already passed.
+/// Advice that depends on what the user already supplied.
+#[derive(Default)]
 struct Hints {
     custom_agent: bool,
-    has_cookies: bool,
+    /// The shops a session cookie is sent to.
+    cookies: Vec<Marketplace>,
+    shopee_api: bool,
 }
 
 impl Hints {
@@ -208,24 +211,32 @@ impl Hints {
             ScrapeError::Blocked {
                 marketplace: Marketplace::Shopee,
                 ..
-            } => Some(
+            } if !self.shopee_api => Some(
                 "Shopee guards its web API; set SHOPEE_AFFILIATE_APP_ID and SHOPEE_AFFILIATE_SECRET to use its official API",
             ),
-            ScrapeError::Blocked { .. } if !self.has_cookies => Some(
-                "this is usually a bot challenge; a logged-in session may help, see --cookie-file",
-            ),
+            ScrapeError::Blocked { marketplace, .. }
+                if !self.shopee_api_serves(*marketplace) && !self.cookies.contains(marketplace) =>
+            {
+                Some(
+                    "this is usually a bot challenge; a logged-in session may help, see --cookie-file",
+                )
+            }
             _ => None,
         }
     }
+
+    fn shopee_api_serves(&self, marketplace: Marketplace) -> bool {
+        self.shopee_api && marketplace == Marketplace::Shopee
+    }
 }
 
-async fn run(cli: Cli, hints: &Hints) -> Result<(), Failure> {
+async fn run(cli: Cli, hints: &mut Hints) -> Result<(), Failure> {
     let marketplaces = match &cli.command {
         Command::Search { marketplace, .. } => selected(marketplace),
         Command::Product { url: Some(url), .. } => vec![ProductId::from_url(url)?.marketplace()],
         Command::Product { marketplace, .. } => marketplace.iter().copied().collect(),
     };
-    let catalog = Catalog::new(config(&cli, &marketplaces)?);
+    let catalog = Catalog::new(config(&cli, &marketplaces, hints)?);
 
     let (text, table) = match cli.command {
         Command::Search {
@@ -245,6 +256,13 @@ async fn run(cli: Cli, hints: &Hints) -> Result<(), Failure> {
                     min_price.map(Idr::from_rupiah),
                     max_price.map(Idr::from_rupiah),
                 )?;
+            for marketplace in &marketplaces {
+                if let Some(parts) = catalog.left_to_the_page(*marketplace, &search) {
+                    eprintln!(
+                        "note: {marketplace} is not asked for the {parts}, which then apply only within the page it returns"
+                    );
+                }
+            }
             let mut hits = Vec::new();
             let mut failures = Vec::new();
             for (marketplace, result) in catalog.search_many(&marketplaces, &search).await {
@@ -303,7 +321,7 @@ async fn run(cli: Cli, hints: &Hints) -> Result<(), Failure> {
     Ok(())
 }
 
-fn config(cli: &Cli, marketplaces: &[Marketplace]) -> Result<Config, Failure> {
+fn config(cli: &Cli, marketplaces: &[Marketplace], hints: &mut Hints) -> Result<Config, Failure> {
     let interval = Duration::from_millis(cli.rate_limit_ms);
     if !cli.live {
         return Ok(Config::fixture(OFFLINE_USER_AGENT, interval)?);
@@ -311,21 +329,29 @@ fn config(cli: &Cli, marketplaces: &[Marketplace]) -> Result<Config, Failure> {
     let agent = cli.user_agent.as_deref().unwrap_or(BROWSER_USER_AGENT);
     let mut config = Config::live(agent, interval)?.retries(cli.retries);
 
-    let credentials = [SHOPEE_APP_ID, SHOPEE_SECRET].map(|name| {
-        std::env::var(name)
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-    });
-    config = match credentials {
-        [Some(app_id), Some(secret)] => config.with_shopee_affiliate(&app_id, &secret)?,
-        [None, None] => config,
-        _ => {
-            return Err(format!("set both {SHOPEE_APP_ID} and {SHOPEE_SECRET}, or neither").into());
-        }
-    };
+    // Shopee's credentials matter only to a command that reaches Shopee.
+    if marketplaces.contains(&Marketplace::Shopee) {
+        let credentials = [SHOPEE_APP_ID, SHOPEE_SECRET].map(|name| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        });
+        config = match credentials {
+            [Some(app_id), Some(secret)] => {
+                hints.shopee_api = true;
+                config.with_shopee_affiliate(&app_id, &secret)?
+            }
+            [None, None] => config,
+            _ => {
+                return Err(
+                    format!("set both {SHOPEE_APP_ID} and {SHOPEE_SECRET}, or neither").into(),
+                );
+            }
+        };
+    }
 
     if let Some(path) = &cli.cookie_file {
-        config = with_cookie_file(config, path, marketplaces)?;
+        config = with_cookie_file(config, path, marketplaces, hints)?;
     }
     Ok(config)
 }
@@ -334,6 +360,7 @@ fn with_cookie_file(
     mut config: Config,
     path: &Path,
     marketplaces: &[Marketplace],
+    hints: &mut Hints,
 ) -> Result<Config, Failure> {
     let cookies = std::fs::read_to_string(path)
         .map_err(|err| format!("cannot read cookie file {}: {err}", path.display()))?;
@@ -347,8 +374,18 @@ fn with_cookie_file(
     }
     for marketplace in marketplaces {
         config = match config.clone().with_cookies(*marketplace, &cookies) {
-            Err(ScrapeError::NoCookies { .. }) if is_export => config,
-            other => other?,
+            // An export of one shop's cookies is still fine for a search of several.
+            Err(ScrapeError::NoCookies { .. }) if is_export => {
+                eprintln!(
+                    "note: {} has no {marketplace} cookies; {marketplace} is asked without a session",
+                    path.display()
+                );
+                config
+            }
+            other => {
+                hints.cookies.push(*marketplace);
+                other?
+            }
         };
     }
     Ok(config)

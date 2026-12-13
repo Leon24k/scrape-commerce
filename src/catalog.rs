@@ -35,21 +35,40 @@ impl Catalog {
         search: &Search,
     ) -> Result<Vec<SearchHit>, ScrapeError> {
         let adapter = self.adapter(marketplace)?;
-        let request = adapter.build_search(search)?;
-        let body = self
+        let mut hits = self
             .pipeline
-            .execute(marketplace, request, adapter.fixture(Operation::Search))
+            .execute(
+                marketplace,
+                adapter.fixture(Operation::Search),
+                || adapter.build_search(search),
+                |body| adapter.parse_search(body),
+            )
             .await?;
-        let mut hits = adapter.parse_search(&body)?;
-        // A fixture is the whole result set. A live answer is already the page asked for.
-        if self.pipeline.is_fixture() {
-            hits.drain(..hits.len().min(search.offset() as usize));
-        }
         // Not every shop filters or sorts on its side, so the answer is checked here.
         hits.retain(|hit| search.keeps(hit.price()));
         sort_hits(&mut hits, search.sort_value());
+        // A fixture is the whole result set, so the page is cut from it after
+        // filtering and sorting. A live answer is already the page asked for.
+        if self.pipeline.is_fixture() {
+            hits.drain(..hits.len().min(search.offset() as usize));
+        }
         hits.truncate(search.limit_value().as_usize());
         Ok(hits)
+    }
+
+    /// Names what this shop is not asked to apply for this search: `"order"`,
+    /// `"price range"`, or both. Those then reach only the page the shop sent
+    /// back, so a cheaper or better-matching product can sit on another page.
+    /// `None` when the shop applies the whole search itself.
+    pub fn left_to_the_page(
+        &self,
+        marketplace: Marketplace,
+        search: &Search,
+    ) -> Option<&'static str> {
+        if self.pipeline.is_fixture() {
+            return None;
+        }
+        self.adapters.get(&marketplace)?.left_to_the_page(search)
     }
 
     /// Searches several marketplaces at once. One shop failing does not fail the
@@ -68,23 +87,24 @@ impl Catalog {
     pub async fn product(&self, id: &ProductId) -> Result<Product, ScrapeError> {
         let marketplace = id.marketplace();
         let adapter = self.adapter(marketplace)?;
-        let request = adapter.build_product(id)?;
         let not_found = || ScrapeError::NotFound {
             marketplace,
             id: id.as_str().to_owned(),
         };
-        let body = self
-            .pipeline
-            .execute(marketplace, request, adapter.fixture(Operation::Product))
+        self.pipeline
+            .execute(
+                marketplace,
+                adapter.fixture(Operation::Product),
+                || adapter.build_product(id),
+                |body| adapter.parse_product(body),
+            )
             .await
             .map_err(|err| match err {
                 ScrapeError::HttpStatus { status, .. } if adapter.product_is_missing(status) => {
                     not_found()
                 }
                 other => other,
-            })?;
-        adapter
-            .parse_product(&body)?
+            })?
             .filter(|product| product.id() == id)
             .ok_or_else(not_found)
     }

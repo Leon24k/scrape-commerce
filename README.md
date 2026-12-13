@@ -130,6 +130,7 @@ Things worth knowing:
 - **Sorting across shops.** With `--sort price-asc` or `price-desc` the merged list is sorted as a whole. With `relevance`, results stay grouped by shop, each in the shop's own order.
 - **A page can be shorter than `--limit`.** The price range is checked against the selling price after the shop answers. Tokopedia, for one, matches the range against the price before discount, so a discounted product can slip into its answer and is then dropped here.
 - **Paging.** `--page 2 -n 20` asks for results 21 to 40.
+- **Not every shop takes every option.** Tokopedia is asked to sort and to filter by price itself. Blibli is not asked for either, and Shopee's official API is not asked for a price range. For those, the tool sorts and filters the page the shop returned, so a cheaper product can sit on a later page. A `note:` on stderr tells you when this happens.
 
 ## Fetching one product
 
@@ -207,6 +208,8 @@ A product has every field of a hit except `image`, plus:
 
 A field is `null` (or `images` is empty) when the shop did not send it. The set of fields never changes, so CSV columns stay stable.
 
+In CSV, a text cell that starts with `=`, `+`, `-`, or `@` gets a leading apostrophe. Titles and shop names are written by sellers, and a spreadsheet would otherwise run such a cell as a formula.
+
 ## Shop by shop
 
 ### Tokopedia
@@ -235,7 +238,7 @@ The secret is read from the environment only, never from a flag, so it does not 
 
 What to expect:
 
-- On this API the tool asks for at most 50 products per request, so `--limit` above 50 is capped for Shopee.
+- On this API the tool asks for at most 50 products per request. A `--limit` above 50 is refused for Shopee with a clear message, so that `--page` never returns the wrong slice.
 - This API lists products that are in the affiliate programme, so a product outside it is reported as not found. The tool does not ask it for stock, category, or description, so those product fields are `null`.
 - If Shopee has not approved your account yet, you will see `shopee API refused the request: error [10035] …`.
 - This path is untested with a real approved app. If the output looks wrong, please open an issue with the error text.
@@ -259,6 +262,8 @@ scrape-commerce --live --cookie-file blibli-cookies.txt --user-agent "<your brow
     search -m blibli -q "mouse wireless" --format table
 ```
 
+If a cookies.txt export holds nothing for a shop you asked for, a `note:` on stderr says so and that shop is asked without a session.
+
 `SCRAPE_COMMERCE_COOKIE_FILE` sets `--cookie-file` from the environment. The same option works for Shopee and Tokopedia cookies. Cookies are sent only to the shop they belong to, are never printed, and are read only with `--live`.
 
 **Treat the cookie file like a password.** It is your logged-in account. `*cookies*.txt` is in `.gitignore`; keep it out of anything you share. Sessions expire, so expect to refresh it.
@@ -280,13 +285,14 @@ Common messages:
 | Message | What it means | What to do |
 | --- | --- | --- |
 | `<shop> blocked the request with HTTP 403` | The shop's bot protection said no. | Shopee: set the API credentials. Blibli: pass `--cookie-file`. |
-| `<shop> rate limited the request` | Too many requests. The tool already retried. | Raise `--rate-limit-ms`, wait, and try again. |
+| `<shop> rate limited the request` | Too many requests. The tool already retried, unless the shop asked for a wait longer than 30 seconds. | Raise `--rate-limit-ms`, wait, and try again. |
+| `shopee returns at most 50 results per request; …` | Shopee's official API has a smaller page than `--limit`. | Use `-n 50` or less and `--page` for more. |
 | `<shop> did not answer in time` | The request was dropped. | If you set `--user-agent`, remove it. Otherwise check your connection. |
 | `no <shop> product …` | The shop answered, and the product does not exist. | Check the id or the address. |
 | `<shop> search could not be parsed: …` | The shop changed its response. | Open an issue and include the message. |
 | `shopee API refused the request: …` | Shopee rejected the credentials or the account has no API access. | Check the app id and secret; ask Shopee for access. |
 
-Live requests are spaced at least `--rate-limit-ms` (default 1000) apart per shop, and are retried up to `--retries` (default 2) times after a rate limit, a server error, or a dropped connection. A block or a timeout is not retried.
+Live requests are spaced at least `--rate-limit-ms` (default 1000) apart per shop, and are retried up to `--retries` (default 2) times after a rate limit, a server error, or a dropped connection. A block or a timeout is not retried, and neither is a rate limit whose `Retry-After` is longer than 30 seconds: the tool stops and reports it instead of sending again too early.
 
 ## Using it as a library
 

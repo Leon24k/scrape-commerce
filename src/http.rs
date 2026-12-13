@@ -66,16 +66,6 @@ pub(crate) struct HttpResponse {
     pub(crate) body: Vec<u8>,
 }
 
-impl HttpResponse {
-    pub(crate) fn ok(body: Vec<u8>) -> Self {
-        Self {
-            status: 200,
-            retry_after_secs: None,
-            body,
-        }
-    }
-}
-
 pub(crate) fn classify(
     marketplace: Marketplace,
     response: HttpResponse,

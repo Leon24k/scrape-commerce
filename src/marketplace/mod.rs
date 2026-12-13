@@ -95,6 +95,12 @@ pub(crate) trait Adapter: Send + Sync {
     fn product_is_missing(&self, _status: u16) -> bool {
         false
     }
+
+    /// The parts of this search the shop is not asked to apply, so that they
+    /// reach only the page it sent: "order", "price range", or both.
+    fn left_to_the_page(&self, _search: &Search) -> Option<&'static str> {
+        None
+    }
 }
 
 pub(crate) fn build(marketplace: Marketplace, config: &Config) -> Box<dyn Adapter> {

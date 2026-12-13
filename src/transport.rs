@@ -69,21 +69,28 @@ impl Pipeline {
         matches!(self.mode, Mode::Fixture)
     }
 
-    pub(crate) async fn execute(
+    /// Sends what `build` makes and reads the answer with `parse`.
+    ///
+    /// The request is built again for every attempt, because a signed request
+    /// carries its own timestamp. The answer is parsed inside the retry loop,
+    /// because some shops report a rate limit in the body of an HTTP 200.
+    pub(crate) async fn execute<T>(
         &self,
         marketplace: Marketplace,
-        request: HttpRequest,
         fixture: &'static [u8],
-    ) -> Result<Vec<u8>, ScrapeError> {
+        build: impl Fn() -> Result<HttpRequest, ScrapeError>,
+        parse: impl Fn(&[u8]) -> Result<T, ScrapeError>,
+    ) -> Result<T, ScrapeError> {
         if self.is_fixture() {
-            return classify(marketplace, HttpResponse::ok(fixture.to_vec()));
+            build()?;
+            return parse(fixture);
         }
         let mut attempt = 0;
         loop {
             self.limiter.wait(marketplace).await;
             let cookies = self.cookies.get(&marketplace).cloned();
-            let outcome = match send(&self.client, marketplace, request.clone(), cookies).await {
-                Ok(response) => classify(marketplace, response),
+            let outcome = match send(&self.client, marketplace, build()?, cookies).await {
+                Ok(response) => classify(marketplace, response).and_then(|body| parse(&body)),
                 Err(err) => Err(err),
             };
             let delay = match &outcome {
@@ -103,19 +110,24 @@ const RETRY_BASE: Duration = Duration::from_millis(500);
 const RETRY_CAP: Duration = Duration::from_secs(30);
 
 /// How long to wait before sending again, or `None` when another try cannot help.
-/// A block or a timeout is not retried: the shop has already decided.
+/// A block or a timeout is not retried: the shop has already decided. Nor is a
+/// rate limit that asks for a longer wait than the cap: sending sooner would
+/// land inside the window the shop asked to be left alone.
 pub(crate) fn retry_delay(err: &ScrapeError, attempt: u8) -> Option<Duration> {
-    let backoff = RETRY_BASE * 2_u32.pow(u32::from(attempt.min(6)));
-    let delay = match err {
-        ScrapeError::RateLimited { retry_after, .. } => retry_after.unwrap_or(backoff),
-        ScrapeError::HttpStatus {
+    let backoff = (RETRY_BASE * 2_u32.pow(u32::from(attempt.min(6)))).min(RETRY_CAP);
+    match err {
+        ScrapeError::RateLimited {
+            retry_after: Some(wait),
+            ..
+        } => (*wait <= RETRY_CAP).then_some(*wait),
+        ScrapeError::RateLimited { .. }
+        | ScrapeError::HttpStatus {
             status: 500 | 502 | 504,
             ..
         }
-        | ScrapeError::Network { .. } => backoff,
-        _ => return None,
-    };
-    Some(delay.min(RETRY_CAP))
+        | ScrapeError::Network { .. } => Some(backoff),
+        _ => None,
+    }
 }
 
 pub(crate) async fn send(

@@ -19,6 +19,8 @@ const PRICE_SCALE: u64 = 100_000;
 
 /// The Affiliate API returns at most this many products for one request.
 const AFFILIATE_MAX_LIMIT: u16 = 50;
+/// The web API's error code for an item that does not exist.
+const WEB_ITEM_MISSING: i64 = 4;
 const AFFILIATE_SORT_RELEVANCE: u8 = 1;
 const AFFILIATE_SORT_PRICE_DESC: u8 = 3;
 const AFFILIATE_SORT_PRICE_ASC: u8 = 4;
@@ -89,6 +91,16 @@ impl Adapter for Shopee {
     fn build_search(&self, search: &Search) -> Result<HttpRequest, ScrapeError> {
         let operation = Operation::Search.as_str();
         if let Some(affiliate) = &self.affiliate {
+            // Pages are counted in the caller's limit, so a limit the API would
+            // cut short cannot be paged correctly.
+            let limit = search.limit_value().get();
+            if limit > AFFILIATE_MAX_LIMIT {
+                return Err(ScrapeError::LimitTooHigh {
+                    marketplace: Marketplace::Shopee,
+                    limit,
+                    max: AFFILIATE_MAX_LIMIT,
+                });
+            }
             let sort = match search.sort_value() {
                 Sort::Relevance => AFFILIATE_SORT_RELEVANCE,
                 Sort::PriceAsc => AFFILIATE_SORT_PRICE_ASC,
@@ -97,9 +109,8 @@ impl Adapter for Shopee {
             // A JSON string literal is also a valid GraphQL string literal.
             let keyword = Value::from(search.query().as_str()).to_string();
             let arguments = format!(
-                "keyword: {keyword}, sortType: {sort}, page: {}, limit: {}",
+                "keyword: {keyword}, sortType: {sort}, page: {}, limit: {limit}",
                 search.page_value().get(),
-                search.limit_value().get().min(AFFILIATE_MAX_LIMIT),
             );
             return affiliate.request(operation, &arguments);
         }
@@ -141,8 +152,17 @@ impl Adapter for Shopee {
                 .collect();
         }
 
+        if let Some(err) = web_error(&raw) {
+            return Err(err);
+        }
+        // A search that matches nothing has a null item list; an answer without one is not a result.
+        let items = match raw.get("items") {
+            Some(Value::Array(items)) => items.as_slice(),
+            Some(Value::Null) => &[],
+            _ => return Err(parse_err(operation, "answer has no item list".to_owned())),
+        };
         let mut hits = Vec::new();
-        for entry in raw["items"].as_array().into_iter().flatten() {
+        for entry in items {
             let item = &entry["item_basic"];
             let (id, url) = identity(operation, &item["shopid"], &item["itemid"])?;
             let price = web_price(&item["price"])
@@ -201,9 +221,15 @@ impl Adapter for Shopee {
             return Ok(Some(product));
         }
 
+        if raw["error"].as_i64() == Some(WEB_ITEM_MISSING) {
+            return Ok(None);
+        }
+        if let Some(err) = web_error(&raw) {
+            return Err(err);
+        }
         let item = &raw["data"]["item"];
         if !item.is_object() {
-            return Ok(None);
+            return Err(parse_err(operation, "answer has no item".to_owned()));
         }
         let shop = &raw["data"]["shop_detailed"];
         let (id, url) = identity(operation, &item["shop_id"], &item["item_id"])?;
@@ -246,6 +272,12 @@ impl Adapter for Shopee {
             (None, Operation::Product) => PRODUCT_FIXTURE,
         }
     }
+
+    /// The Affiliate API takes an order but no price range.
+    fn left_to_the_page(&self, search: &Search) -> Option<&'static str> {
+        let ranged = search.min_price().is_some() || search.max_price().is_some();
+        (self.affiliate.is_some() && ranged).then_some("price range")
+    }
 }
 
 fn web_request(url: Url) -> HttpRequest {
@@ -283,6 +315,17 @@ fn identity(
         &format!("https://shopee.co.id/product/{shop_id}/{item_id}"),
     )?;
     Ok((id, url))
+}
+
+/// The web API reports a failure as a non-zero `error` in the body of an HTTP 200.
+fn web_error(raw: &Value) -> Option<ScrapeError> {
+    let code = raw["error"].as_i64().filter(|code| *code != 0)?;
+    let message = raw["error_msg"].as_str().unwrap_or("no message");
+    Some(ScrapeError::Api {
+        marketplace: Marketplace::Shopee,
+        code: Some(code),
+        message: format!("error {code}: {message}"),
+    })
 }
 
 fn web_price(raw: &Value) -> Option<u64> {

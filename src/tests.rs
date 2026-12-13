@@ -219,7 +219,12 @@ fn product_ids_are_read_from_page_addresses() {
 
 #[test]
 fn http_status_maps_onto_scrape_errors() {
-    let body = classify(Marketplace::Tokopedia, HttpResponse::ok(b"{}".to_vec())).unwrap();
+    let found = HttpResponse {
+        status: 200,
+        retry_after_secs: None,
+        body: b"{}".to_vec(),
+    };
+    let body = classify(Marketplace::Tokopedia, found).unwrap();
     assert_eq!(body, b"{}".to_vec());
 
     let respond = |status: u16, retry_after_secs: Option<u64>| HttpResponse {
@@ -268,8 +273,13 @@ fn only_errors_that_may_pass_are_retried() {
         retry_delay(&limited(Some(Duration::from_secs(3))), 0),
         Some(Duration::from_secs(3))
     );
+    // A wait longer than the cap is the shop asking to be left alone for now.
     assert_eq!(
         retry_delay(&limited(Some(Duration::from_secs(3600))), 0),
+        None
+    );
+    assert_eq!(
+        retry_delay(&limited(Some(Duration::from_secs(30))), 0),
         Some(Duration::from_secs(30))
     );
     assert_eq!(
@@ -324,6 +334,7 @@ async fn serve(responses: Vec<&'static str>) -> (String, tokio::task::JoinHandle
 
 const BLOCKED: &str = "HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
 const LIMITED: &str = "HTTP/1.1 429 Too Many Requests\r\nretry-after: 0\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+const LIMITED_FOR_AN_HOUR: &str = "HTTP/1.1 429 Too Many Requests\r\nretry-after: 3600\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
 const FOUND: &str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok";
 
 #[tokio::test]
@@ -355,32 +366,77 @@ async fn live_requests_carry_the_session_cookies_and_report_a_block() {
 
 #[tokio::test]
 async fn a_rate_limited_request_is_sent_again_and_a_blocked_one_is_not() {
+    let shop = Marketplace::Tokopedia;
+    let get = |url: &str| {
+        let url = url::Url::parse(url).unwrap();
+        move || Ok(HttpRequest::get(url.clone()))
+    };
+    let whole = |body: &[u8]| Ok(body.to_vec());
+
     let (url, server) = serve(vec![LIMITED, FOUND]).await;
     let pipeline = Pipeline::new(live_config().retries(2));
-    let request = HttpRequest::get(url::Url::parse(&url).unwrap());
-    let body = pipeline
-        .execute(Marketplace::Tokopedia, request, b"")
-        .await
-        .unwrap();
+    let body = pipeline.execute(shop, b"", get(&url), whole).await.unwrap();
     assert_eq!(body, b"ok");
     assert_eq!(server.await.unwrap().len(), 2);
 
     let (url, server) = serve(vec![BLOCKED]).await;
-    let request = HttpRequest::get(url::Url::parse(&url).unwrap());
     assert!(matches!(
-        pipeline.execute(Marketplace::Tokopedia, request, b"").await,
+        pipeline.execute(shop, b"", get(&url), whole).await,
         Err(ScrapeError::Blocked { status: 403, .. })
+    ));
+    assert_eq!(server.await.unwrap().len(), 1);
+
+    let (url, server) = serve(vec![LIMITED_FOR_AN_HOUR]).await;
+    assert!(matches!(
+        pipeline.execute(shop, b"", get(&url), whole).await,
+        Err(ScrapeError::RateLimited { .. })
     ));
     assert_eq!(server.await.unwrap().len(), 1);
 
     let (url, server) = serve(vec![LIMITED]).await;
     let pipeline = Pipeline::new(live_config().retries(0));
-    let request = HttpRequest::get(url::Url::parse(&url).unwrap());
     assert!(matches!(
-        pipeline.execute(Marketplace::Tokopedia, request, b"").await,
+        pipeline.execute(shop, b"", get(&url), whole).await,
         Err(ScrapeError::RateLimited { .. })
     ));
     assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_rate_limit_reported_in_the_body_is_sent_again_with_a_fresh_request() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (url, server) = serve(vec![FOUND, FOUND]).await;
+    let pipeline = Pipeline::new(live_config().retries(2));
+    let url = url::Url::parse(&url).unwrap();
+    let built = AtomicUsize::new(0);
+    let parsed = AtomicUsize::new(0);
+    let answer = pipeline
+        .execute(
+            Marketplace::Shopee,
+            b"",
+            || {
+                let attempt = built.fetch_add(1, Ordering::SeqCst);
+                Ok(HttpRequest::get(url.clone()).header("x-attempt", &attempt.to_string()))
+            },
+            |_| {
+                if parsed.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(ScrapeError::RateLimited {
+                        marketplace: Marketplace::Shopee,
+                        retry_after: Some(Duration::ZERO),
+                    })
+                } else {
+                    Ok("read")
+                }
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer, "read");
+
+    let requests = server.await.unwrap();
+    assert!(requests[0].contains("x-attempt: 0"), "{requests:?}");
+    assert!(requests[1].contains("x-attempt: 1"), "{requests:?}");
 }
 
 #[tokio::test]
@@ -539,6 +595,42 @@ fn product_requests_carry_the_id() {
     assert_eq!(
         request.url.as_str(),
         "https://www.blibli.com/backend/product-detail/products/ps--SAM-60045-01234/_summary"
+    );
+}
+
+#[test]
+fn shops_that_are_not_asked_to_sort_or_filter_say_so() {
+    let plain = search("mouse");
+    let sorted = search("mouse").sort(Sort::PriceAsc);
+    let ranged = search("mouse").price_range(None, idr(100_000)).unwrap();
+    let both = search("mouse")
+        .sort(Sort::PriceAsc)
+        .price_range(None, idr(100_000))
+        .unwrap();
+
+    for options in [&plain, &sorted, &ranged, &both] {
+        assert_eq!(Tokopedia.left_to_the_page(options), None);
+        assert_eq!(shopee_web().left_to_the_page(options), None);
+    }
+    assert_eq!(Blibli.left_to_the_page(&plain), None);
+    assert_eq!(Blibli.left_to_the_page(&sorted), Some("order"));
+    assert_eq!(Blibli.left_to_the_page(&ranged), Some("price range"));
+    assert_eq!(
+        Blibli.left_to_the_page(&both),
+        Some("order and price range")
+    );
+    assert_eq!(shopee_affiliate().left_to_the_page(&sorted), None);
+    assert_eq!(
+        shopee_affiliate().left_to_the_page(&both),
+        Some("price range")
+    );
+
+    // Sample data is the whole result set, so nothing is left on another page.
+    let shop = Marketplace::Blibli;
+    assert_eq!(catalog().left_to_the_page(shop, &sorted), None);
+    assert_eq!(
+        Catalog::new(live_config()).left_to_the_page(shop, &sorted),
+        Some("order")
     );
 }
 
@@ -705,6 +797,53 @@ fn a_shop_answer_without_the_product_is_not_a_parse_error() {
     );
 }
 
+#[test]
+fn a_shop_answer_that_reports_a_failure_is_not_an_empty_result() {
+    let blibli_failure = br#"{"code": 500, "status": "INTERNAL_SERVER_ERROR"}"#;
+    assert!(matches!(
+        Blibli.parse_search(blibli_failure),
+        Err(ScrapeError::Parse { .. })
+    ));
+    assert!(matches!(
+        Blibli.parse_product(blibli_failure),
+        Err(ScrapeError::Parse { .. })
+    ));
+    assert!(
+        Blibli
+            .parse_search(br#"{"code": 200, "data": {"products": []}}"#)
+            .unwrap()
+            .is_empty()
+    );
+
+    let shopee_failure = br#"{"error": 90309999, "error_msg": "blocked", "data": null}"#;
+    for outcome in [
+        shopee_web().parse_search(shopee_failure).map(drop),
+        shopee_web().parse_product(shopee_failure).map(drop),
+    ] {
+        match outcome {
+            Err(ScrapeError::Api { code, message, .. }) => {
+                assert_eq!(code, Some(90_309_999));
+                assert_eq!(message, "error 90309999: blocked");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(matches!(
+        shopee_web().parse_search(b"{}"),
+        Err(ScrapeError::Parse { .. })
+    ));
+    assert!(matches!(
+        shopee_web().parse_product(br#"{"error": 0, "data": null}"#),
+        Err(ScrapeError::Parse { .. })
+    ));
+    assert!(
+        shopee_web()
+            .parse_search(br#"{"error": 0, "items": null}"#)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 // ------------------------------------------------------- shopee affiliate
 
 #[test]
@@ -721,7 +860,7 @@ fn shopee_affiliate_requests_are_signed_with_the_app_secret() {
     );
 
     let tuned = search(r#"mouse "silent""#)
-        .limit(limit(100))
+        .limit(limit(50))
         .page(Page::new(2).unwrap())
         .sort(Sort::PriceDesc);
     let request = shopee_affiliate().build_search(&tuned).unwrap();
@@ -745,6 +884,21 @@ fn shopee_affiliate_requests_are_signed_with_the_app_secret() {
     assert!(query.contains("sortType: 3"), "{query}");
     assert!(query.contains("page: 2"), "{query}");
     assert!(query.contains("limit: 50"), "{query}");
+
+    // The API cuts a longer page short, which would shift every later page.
+    assert!(matches!(
+        shopee_affiliate().build_search(&search("mouse").limit(limit(51))),
+        Err(ScrapeError::LimitTooHigh {
+            marketplace: Marketplace::Shopee,
+            limit: 51,
+            max: 50,
+        })
+    ));
+    assert!(
+        shopee_web()
+            .build_search(&search("mouse").limit(limit(100)))
+            .is_ok()
+    );
 
     let id = ProductId::try_new(Marketplace::Shopee, "123456.987654321").unwrap();
     let request = shopee_affiliate().build_product(&id).unwrap();
@@ -959,6 +1113,19 @@ async fn search_pages_sorts_and_filters() {
     assert_eq!(tokopedia(ranged).await, [575_000]);
     let capped = search("x").price_range(None, idr(575_000)).unwrap();
     assert_eq!(tokopedia(capped).await, [575_000, 319_500]);
+
+    // Pages are cut after sorting and filtering, so no product shows up twice.
+    let page = |number: u16, options: Search| {
+        tokopedia(options.limit(limit(1)).page(Page::new(number).unwrap()))
+    };
+    let dearest_first = || search("x").sort(Sort::PriceDesc);
+    assert_eq!(page(1, dearest_first()).await, [869_000]);
+    assert_eq!(page(2, dearest_first()).await, [575_000]);
+    assert_eq!(page(3, dearest_first()).await, [319_500]);
+    let cheap = || search("x").price_range(None, idr(575_000)).unwrap();
+    assert_eq!(page(1, cheap()).await, [575_000]);
+    assert_eq!(page(2, cheap()).await, [319_500]);
+    assert!(page(3, cheap()).await.is_empty());
 
     let everywhere = catalog.search_many(Marketplace::ALL, &search("x")).await;
     let found: Vec<(Marketplace, usize)> = everywhere

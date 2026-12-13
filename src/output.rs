@@ -87,11 +87,30 @@ fn csv(
         let row = row?;
         let cells: Vec<String> = columns
             .iter()
-            .map(|column| csv_cell(&cell_text(&row[*column])))
+            .map(|column| {
+                let value = &row[*column];
+                let text = cell_text(value);
+                // Numbers are the tool's own; text is whatever a seller typed.
+                if value.is_number() {
+                    text
+                } else {
+                    csv_cell(&plain_text(text))
+                }
+            })
             .collect();
         out.push(cells.join(","));
     }
     Ok(out.join("\n"))
+}
+
+/// A spreadsheet runs a cell that starts with one of these as a formula. A
+/// leading apostrophe makes it show the text instead.
+fn plain_text(text: String) -> String {
+    if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}")
+    } else {
+        text
+    }
 }
 
 fn csv_cell(text: &str) -> String {
@@ -262,6 +281,24 @@ mod tests {
         assert_eq!(rupiah(999), "Rp999");
         assert_eq!(rupiah(1_000), "Rp1.000");
         assert_eq!(rupiah(1_599_000), "Rp1.599.000");
+    }
+
+    #[test]
+    fn csv_text_cannot_run_as_a_spreadsheet_formula() {
+        let row = serde_json::json!({
+            "title": "=HYPERLINK(\"http://x\",\"Promo\")",
+            "seller": "@shop",
+            "price_idr": 1500,
+            "rating": 4.5,
+            "images": ["-a", "b"],
+            "sold": null,
+        });
+        let columns = ["title", "seller", "price_idr", "rating", "images", "sold"];
+        let text = csv(&columns, [Ok(row)]).unwrap();
+        assert_eq!(
+            text.lines().nth(1).unwrap(),
+            "\"'=HYPERLINK(\"\"http://x\"\",\"\"Promo\"\")\",'@shop,1500,4.5,'-a b,"
+        );
     }
 
     #[test]

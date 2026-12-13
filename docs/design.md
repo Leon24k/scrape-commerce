@@ -71,9 +71,10 @@ Blibli's JSON API sits behind a Cloudflare managed challenge. Requests are sent 
 1. waits on that shop's rate limiter. Each shop has its own slot, so waiting for Tokopedia does not delay Blibli;
 2. sends the request, with the caller's cookies for that shop if any;
 3. classifies the status: 429 is `RateLimited`, 403 and 503 are `Blocked`, other failures are `HttpStatus`;
-4. retries after a rate limit, a 500, 502 or 504, or a dropped connection, with a doubling delay capped at 30 seconds. A block or a timeout is final: the shop has already decided, and sending again only adds load.
+4. parses the answer inside the retry loop, because Shopee's official API reports a rate limit in the body of an HTTP 200;
+5. retries after a rate limit, a 500, 502 or 504, or a dropped connection, with a doubling delay capped at 30 seconds. The request is built again for each attempt, since a signed request carries its own timestamp. A block or a timeout is final: the shop has already decided, and sending again only adds load. A rate limit whose `Retry-After` is longer than 30 seconds is final too.
 
-After the adapter parses the answer, `Catalog::search` applies the price range and the sort order itself. Shops do not agree on what a price filter matches (Tokopedia matches the pre-discount price), and not every shop's sort parameter is known, so the result is checked here and can be shorter than the limit.
+After the adapter parses the answer, `Catalog::search` applies the price range and the sort order itself. Where a shop is not asked to do so (Blibli for both, Shopee's official API for the price range), this reaches only the page the shop sent; `Catalog::left_to_the_page` reports that, and the CLI prints a note. Shops do not agree on what a price filter matches (Tokopedia matches the pre-discount price), and not every shop's sort parameter is known, so the result is checked here and can be shorter than the limit.
 
 ## Credentials
 

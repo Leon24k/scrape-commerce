@@ -1,7 +1,7 @@
 use serde_json::Value;
 use url::Url;
 
-use crate::domain::{Product, ProductId, Search, SearchHit};
+use crate::domain::{Product, ProductId, Search, SearchHit, Sort};
 use crate::error::ScrapeError;
 use crate::http::{HttpRequest, Operation};
 use crate::marketplace::{
@@ -35,8 +35,11 @@ impl Adapter for Blibli {
     fn parse_search(&self, body: &[u8]) -> Result<Vec<SearchHit>, ScrapeError> {
         let operation = Operation::Search.as_str();
         let raw = json_body(operation, body)?;
+        let products = raw["data"]["products"]
+            .as_array()
+            .ok_or_else(|| parse_err(operation, "answer has no product list".to_owned()))?;
         let mut hits = Vec::new();
-        for product in raw["data"]["products"].as_array().into_iter().flatten() {
+        for product in products {
             let id = vendor_id(
                 Marketplace::Blibli,
                 operation,
@@ -86,7 +89,11 @@ impl Adapter for Blibli {
         let raw = json_body(operation, body)?;
         let data = &raw["data"];
         if !data.is_object() {
-            return Ok(None);
+            // Blibli repeats the HTTP status in the body; only its 404 means "no such product".
+            if raw["code"].as_u64() == Some(404) {
+                return Ok(None);
+            }
+            return Err(parse_err(operation, "answer has no product".to_owned()));
         }
         let id = vendor_id(
             Marketplace::Blibli,
@@ -123,6 +130,19 @@ impl Adapter for Blibli {
         match operation {
             Operation::Search => SEARCH_FIXTURE,
             Operation::Product => PRODUCT_FIXTURE,
+        }
+    }
+
+    /// The search request carries no order and no price range: Blibli's names
+    /// for them are not known, so it answers in its own order.
+    fn left_to_the_page(&self, search: &Search) -> Option<&'static str> {
+        let ordered = search.sort_value() != Sort::Relevance;
+        let ranged = search.min_price().is_some() || search.max_price().is_some();
+        match (ordered, ranged) {
+            (true, true) => Some("order and price range"),
+            (true, false) => Some("order"),
+            (false, true) => Some("price range"),
+            (false, false) => None,
         }
     }
 }
