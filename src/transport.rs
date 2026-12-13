@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use reqwest::header::HeaderValue;
+
 use crate::config::{Config, Mode};
 use crate::error::ScrapeError;
 use crate::http::{HttpMethod, HttpRequest, HttpResponse, classify};
@@ -47,6 +49,7 @@ impl RateLimiter {
 pub(crate) struct Pipeline {
     mode: Mode,
     client: reqwest::Client,
+    cookies: HashMap<Marketplace, HeaderValue>,
     limiter: RateLimiter,
 }
 
@@ -56,6 +59,7 @@ impl Pipeline {
             mode: config.mode,
             limiter: RateLimiter::new(config.min_interval),
             client: config.client,
+            cookies: config.cookies,
         }
     }
 
@@ -69,17 +73,19 @@ impl Pipeline {
             Mode::Fixture => HttpResponse::ok(fixture.to_vec()),
             Mode::Live => {
                 self.limiter.wait(marketplace).await;
-                send(&self.client, marketplace, request).await?
+                let cookies = self.cookies.get(&marketplace).cloned();
+                send(&self.client, marketplace, request, cookies).await?
             }
         };
         classify(marketplace, response)
     }
 }
 
-async fn send(
+pub(crate) async fn send(
     client: &reqwest::Client,
     marketplace: Marketplace,
     request: HttpRequest,
+    cookies: Option<HeaderValue>,
 ) -> Result<HttpResponse, ScrapeError> {
     let failed = |err: reqwest::Error| {
         if err.is_timeout() {
@@ -97,6 +103,9 @@ async fn send(
     };
     for (name, value) in request.headers {
         builder = builder.header(name, value);
+    }
+    if let Some(cookies) = cookies {
+        builder = builder.header(reqwest::header::COOKIE, cookies);
     }
     if let Some(body) = request.body {
         builder = builder.body(body);

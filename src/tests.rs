@@ -537,6 +537,90 @@ async fn rate_limiter_paces_one_shop_and_not_the_others() {
         "same shop was not paced: {waited:?}"
     );
 }
+#[test]
+fn cookies_come_from_a_header_line_or_a_browser_export() {
+    let config = || Config::live(AGENT, Duration::from_millis(1)).unwrap();
+    let sent = |marketplace: Marketplace, raw: &str| {
+        let config = config().with_cookies(marketplace, raw).unwrap();
+        config.cookies[&marketplace].to_str().unwrap().to_owned()
+    };
+
+    assert_eq!(
+        sent(Marketplace::Shopee, "Cookie: SPC_EC=abc; csrftoken=x=y ;\n"),
+        "SPC_EC=abc; csrftoken=x=y"
+    );
+    assert_eq!(
+        sent(Marketplace::Blibli, "cf_clearance=tok"),
+        "cf_clearance=tok"
+    );
+
+    let export = "# Netscape HTTP Cookie File\n\
+        .blibli.com\tTRUE\t/\tTRUE\t1900000000\tcf_clearance\ttok\n\
+        #HttpOnly_www.blibli.com\tFALSE\t/\tTRUE\t0\tsession\ts1\n\
+        .shopee.co.id\tTRUE\t/\tTRUE\t0\tSPC_EC\tabc\n\
+        .notblibli.com\tTRUE\t/\tTRUE\t0\tevil\t1\n";
+    assert_eq!(
+        sent(Marketplace::Blibli, export),
+        "cf_clearance=tok; session=s1"
+    );
+    assert_eq!(sent(Marketplace::Shopee, export), "SPC_EC=abc");
+
+    for raw in ["", "   ", "no pairs here", "=orphan", "a=b\u{7f}"] {
+        assert!(
+            matches!(
+                config().with_cookies(Marketplace::Shopee, raw),
+                Err(ScrapeError::InvalidCookies {
+                    marketplace: Marketplace::Shopee,
+                    ..
+                })
+            ),
+            "{raw:?}"
+        );
+    }
+    assert!(matches!(
+        config().with_cookies(Marketplace::Tokopedia, export),
+        Err(ScrapeError::InvalidCookies { .. })
+    ));
+}
+#[tokio::test]
+async fn live_requests_carry_the_session_cookies_and_report_a_block() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/api", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut seen = Vec::new();
+        let mut chunk = [0_u8; 1024];
+        while !seen.windows(4).any(|window| window == b"\r\n\r\n") {
+            let read = socket.read(&mut chunk).await.unwrap();
+            seen.extend_from_slice(&chunk[..read]);
+        }
+        socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        String::from_utf8(seen).unwrap().to_ascii_lowercase()
+    });
+
+    let config = Config::live(AGENT, Duration::from_millis(1))
+        .unwrap()
+        .with_cookies(Marketplace::Shopee, "SPC_EC=abc; csrftoken=t")
+        .unwrap();
+    let request = crate::http::HttpRequest::get(url::Url::parse(&url).unwrap());
+    let cookies = config.cookies.get(&Marketplace::Shopee).cloned();
+    let response = crate::transport::send(&config.client, Marketplace::Shopee, request, cookies)
+        .await
+        .unwrap();
+    assert!(matches!(
+        classify(Marketplace::Shopee, response),
+        Err(ScrapeError::Blocked { status: 403, .. })
+    ));
+
+    let head = server.await.unwrap();
+    assert!(head.contains("cookie: spc_ec=abc; csrftoken=t"), "{head}");
+    assert!(head.contains("user-agent: scrape-commerce/test"), "{head}");
+}
 
 /// Hits the real site. Run with `cargo test -- --ignored`.
 #[tokio::test]
