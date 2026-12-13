@@ -38,8 +38,8 @@ pub const PRODUCT_COLUMNS: &[&str] = &[
     "description",
 ];
 
-const TITLE_WIDTH: usize = 48;
-const SELLER_WIDTH: usize = 24;
+const TITLE_WIDTH: usize = 40;
+const SELLER_WIDTH: usize = 22;
 const DESCRIPTION_WIDTH: usize = 160;
 const URL_WIDTH: usize = 96;
 
@@ -129,9 +129,7 @@ fn hit_table(hits: &[SearchHit]) -> String {
             hit.id().marketplace().to_string(),
             clip(hit.title(), TITLE_WIDTH),
             rupiah(hit.price().rupiah()),
-            hit.rating()
-                .map(|score| score.to_string())
-                .unwrap_or_default(),
+            hit.rating().map(stars).unwrap_or_default(),
             hit.sold().map(|sold| sold.to_string()).unwrap_or_default(),
             clip(hit.seller().unwrap_or_default(), SELLER_WIDTH),
             hit.location().unwrap_or_default().to_owned(),
@@ -163,6 +161,12 @@ fn product_table(product: &Value) -> String {
         .filter(|row| !row[1].is_empty())
         .collect();
     align(rows)
+}
+
+/// A review score with one decimal, or two when the second one says something.
+fn stars(score: f64) -> String {
+    let text = format!("{score:.2}");
+    text.strip_suffix('0').unwrap_or(&text).to_owned()
 }
 
 /// `1599000` as `Rp1.599.000`.
@@ -243,6 +247,13 @@ mod tests {
         let id = ProductId::try_new(Marketplace::Blibli, "ps--SAM-60045-01234").unwrap();
         let product = serde_json::to_value(catalog.product(&id).await.unwrap()).unwrap();
         assert_eq!(sorted_keys(&product), sorted(PRODUCT_COLUMNS));
+    }
+
+    #[test]
+    fn stars_show_one_or_two_decimals() {
+        assert_eq!(stars(5.0), "5.0");
+        assert_eq!(stars(4.8), "4.8");
+        assert_eq!(stars(4.95), "4.95");
     }
 
     #[test]

@@ -79,7 +79,7 @@ fn offline_search_writes_json_to_stdout_and_nothing_to_stderr() {
     assert_eq!(json(&pretty).as_array().unwrap().len(), 2);
     let table = text(&pretty.stderr);
     assert!(table.contains("marketplace"), "{table}");
-    assert!(table.contains("Logitech MX Master 3S Wireless Performance Mouse"));
+    assert!(table.contains("Logitech MX Master 3S Wireless"), "{table}");
     assert!(table.contains("Rp1.499.000"), "{table}");
 }
 

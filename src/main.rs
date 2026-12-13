@@ -38,19 +38,30 @@ Without --live every command reads built-in sample data and opens no connection.
 )]
 struct Cli {
     /// Send real requests. Without it, commands read built-in sample data.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = "Global options")]
     live: bool,
 
     /// User agent for live requests. Defaults to a desktop browser.
-    #[arg(long, global = true, value_name = "STRING")]
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        value_name = "STRING"
+    )]
     user_agent: Option<String>,
 
     /// Minimum spacing between live requests to one marketplace, in milliseconds.
-    #[arg(long, global = true, default_value_t = 1000, value_name = "MS")]
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        default_value_t = 1000,
+        value_name = "MS"
+    )]
     rate_limit_ms: u64,
 
     /// How many times to resend after a rate limit, server error, or dropped connection.
-    #[arg(long, global = true, default_value_t = Config::DEFAULT_RETRIES, value_name = "N")]
+    #[arg(long, global = true, help_heading = "Global options", default_value_t = Config::DEFAULT_RETRIES, value_name = "N")]
     retries: u8,
 
     /// Your own logged-in browser session: a file holding the Cookie header or a
@@ -58,21 +69,28 @@ struct Cli {
     #[arg(
         long,
         global = true,
+        help_heading = "Global options",
         env = "SCRAPE_COMMERCE_COOKIE_FILE",
         value_name = "PATH"
     )]
     cookie_file: Option<PathBuf>,
 
     /// Output format.
-    #[arg(long, short = 'f', global = true, value_enum, default_value_t = Format::Json)]
+    #[arg(long, short = 'f', global = true, help_heading = "Global options", value_enum, default_value_t = Format::Json)]
     format: Format,
 
     /// Write the result to this file instead of stdout.
-    #[arg(long, short = 'o', global = true, value_name = "PATH")]
+    #[arg(
+        long,
+        short = 'o',
+        global = true,
+        help_heading = "Global options",
+        value_name = "PATH"
+    )]
     output: Option<PathBuf>,
 
     /// Also print a table to stderr. The chosen format still goes to stdout.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = "Global options")]
     pretty: bool,
 
     #[command(subcommand)]
@@ -86,6 +104,7 @@ enum Command {
         /// tokopedia, shopee, blibli, or all. Repeat or separate with commas.
         #[arg(long, short = 'm', required = true, value_delimiter = ',')]
         marketplace: Vec<Shops>,
+        /// What to search for.
         #[arg(long, short = 'q')]
         query: String,
         /// Results per marketplace.
@@ -109,6 +128,7 @@ enum Command {
         /// The product page address. The marketplace is read from it.
         #[arg(long, conflicts_with_all = ["marketplace", "id"])]
         url: Option<String>,
+        /// tokopedia, shopee, or blibli. Needs --id.
         #[arg(long, short = 'm', requires = "id", required_unless_present = "url")]
         marketplace: Option<Marketplace>,
         /// The id a search hit carries.

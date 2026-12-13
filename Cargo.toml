@@ -2,6 +2,7 @@
 name = "scrape-commerce"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Pure Rust CLI for Tokopedia, Shopee, and Blibli product search and lookup"
 publish = false
 
