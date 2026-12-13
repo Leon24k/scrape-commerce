@@ -55,7 +55,12 @@ impl ProductId {
         if value.is_empty() {
             return Err(ScrapeError::EmptyProductId);
         }
-        if marketplace == Marketplace::Shopee && shopee_pair(value).is_none() {
+        let well_formed = match marketplace {
+            Marketplace::Tokopedia => tokopedia_pair(value).is_some(),
+            Marketplace::Shopee => shopee_pair(value).is_some(),
+            Marketplace::Blibli => true,
+        };
+        if !well_formed {
             return Err(ScrapeError::InvalidProductId {
                 marketplace,
                 id: value.to_owned(),
@@ -75,6 +80,16 @@ impl ProductId {
         &self.value
     }
 
+    pub(crate) fn tokopedia_parts(&self) -> Result<(&str, &str), ScrapeError> {
+        let found = (self.marketplace == Marketplace::Tokopedia)
+            .then(|| tokopedia_pair(&self.value))
+            .flatten();
+        found.ok_or_else(|| ScrapeError::InvalidProductId {
+            marketplace: self.marketplace,
+            id: self.value.clone(),
+        })
+    }
+
     pub(crate) fn shopee_parts(&self) -> Result<(u64, u64), ScrapeError> {
         let invalid = || ScrapeError::InvalidProductId {
             marketplace: self.marketplace,
@@ -85,6 +100,17 @@ impl ProductId {
         }
         shopee_pair(&self.value).ok_or_else(invalid)
     }
+}
+
+fn tokopedia_pair(raw: &str) -> Option<(&str, &str)> {
+    let (shop, slug) = raw.split_once('/')?;
+    let segment = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    };
+    (segment(shop) && segment(slug)).then_some((shop, slug))
 }
 
 fn shopee_pair(raw: &str) -> Option<(u64, u64)> {

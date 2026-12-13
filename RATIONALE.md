@@ -4,7 +4,7 @@
 
 ## Types
 
-`Marketplace` is an enum with Tokopedia, Shopee, and Blibli. `ProductId` holds a `Marketplace` and that shop's id. A Shopee id is `<shop_id>.<item_id>`, and both parts are non-zero integers. `Query` holds the search text. `Limit` is a whole number from 1 to 100. `Idr` holds a whole rupiah amount. `SearchHit` is a search row. `Product` is a detail row and includes the seller. `SearchHit` and `Product` store the page address as `url::Url`.
+`Marketplace` is an enum with Tokopedia, Shopee, and Blibli. `ProductId` holds a `Marketplace` and that shop's id. A Tokopedia id is `<shop>/<product-slug>`, the path of the product page, because the public page is addressed by that path and not by the numeric id. A Shopee id is `<shop_id>.<item_id>`, and both parts are non-zero integers. `Query` holds the search text. `Limit` is a whole number from 1 to 100. `Idr` holds a whole rupiah amount. `SearchHit` is a search row. `Product` is a detail row and includes the seller. `SearchHit` and `Product` store the page address as `url::Url`.
 
 `Catalog::product` takes a `ProductId` and routes on the marketplace stored in that id. `Catalog::search` takes a `Marketplace`, a `Query`, and a `Limit`.
 
@@ -18,11 +18,13 @@ A new shop is one new module and one edit to `src/marketplace/mod.rs`. The name-
 
 ## Transport
 
-Fixture mode reads the shop module's compiled JSON, marks it HTTP 200, and parses it. The query is written onto the request a live call would send. The parsed rows are that vendor payload, cut to `Limit`.
+Fixture mode reads the shop module's compiled payload, marks it HTTP 200, and parses it. The query is written onto the request a live call would send. The parsed rows are that vendor payload, cut to `Limit`.
 
-Live mode waits on that shop's limiter, checks that reqwest can build the request, and returns `ScrapeError::LiveNotImplemented`. It does not open a socket. The first call for a shop does not wait. A later call for the same shop waits for `--rate-limit-ms`. Each shop stores its own next-allowed time. The wait table is a `HashMap` keyed from `Marketplace::ALL`.
+Live mode waits on that shop's limiter, sends the request, and hands the status, `Retry-After`, and body to `classify`. A timeout becomes `Timeout`. Any other transport failure becomes `Network`. The first call for a shop does not wait. A later call for the same shop waits for `--rate-limit-ms`. Each shop stores its own next-allowed time. The wait table is a `HashMap` keyed from `Marketplace::ALL`.
 
-`classify` reads the status line. HTTP 429 becomes `RateLimited`. HTTP 403 and 503 become `Blocked`. Any other non-success status becomes `HttpStatus`. This crate does not solve a challenge page.
+`classify` reads the status line. HTTP 429 becomes `RateLimited`. HTTP 403 and 503 become `Blocked`. Any other non-success status becomes `HttpStatus`. `Catalog::product` turns HTTP 404 and 410 into `NotFound`. This crate does not solve a challenge page or forge anti-bot headers. Shopee and Blibli answer 403 to it today, and that is reported as `Blocked`.
+
+Tokopedia search is the `SearchProductV5Query` GraphQL post. Tokopedia product reads the product page and decodes the JSON object the page assigns to `window.__cache`. The product GraphQL endpoint drops requests from this client, and the page does not.
 
 The HTTP client is reqwest on rustls. It is built for fixture mode and for live mode, so a bad user agent fails before a fetch.
 
@@ -54,7 +56,9 @@ Ratings, image lists, and variants were left out of `SearchHit` and `Product`. T
 
 A currency code next to `Idr` was rejected. Prices here are rupiah. `Idr` is the money type. Sen is omitted because these payloads are whole rupiah.
 
-Blocking HTTP, a subprocess scraper, and an HTML parser were rejected. The client is async reqwest with rustls, the parsers read JSON, and the tests run offline.
+Blocking HTTP, a subprocess scraper, and an HTML parser dependency were rejected. The client is async reqwest with rustls. The one HTML page read here carries its data as a JSON object, so the parser finds that object and reads JSON. The tests run offline, and one ignored test hits Tokopedia.
+
+A browser user agent as the default was rejected. The default names this tool. A caller who needs Tokopedia live passes `--user-agent`.
 
 ## Public API
 
