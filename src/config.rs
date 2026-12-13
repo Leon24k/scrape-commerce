@@ -1,6 +1,10 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
+use reqwest::header::HeaderValue;
+
 use crate::error::ScrapeError;
+use crate::marketplace::Marketplace;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Mode {
@@ -13,6 +17,7 @@ pub struct Config {
     pub(crate) mode: Mode,
     pub(crate) min_interval: Duration,
     pub(crate) client: reqwest::Client,
+    pub(crate) cookies: HashMap<Marketplace, HeaderValue>,
 }
 
 impl Config {
@@ -22,6 +27,32 @@ impl Config {
 
     pub fn live(user_agent: &str, min_interval: Duration) -> Result<Self, ScrapeError> {
         Self::build(Mode::Live, user_agent, min_interval)
+    }
+
+    /// Sends the caller's own browser session with every live request to one shop.
+    ///
+    /// `cookies` is either the `Cookie` request header copied from the browser
+    /// (`name=value; name=value`, with or without a leading `Cookie:`) or a
+    /// Netscape `cookies.txt` export. From an export, only cookies for the
+    /// shop's domain are kept.
+    pub fn with_cookies(
+        mut self,
+        marketplace: Marketplace,
+        cookies: &str,
+    ) -> Result<Self, ScrapeError> {
+        let invalid = |message: &str| ScrapeError::InvalidCookies {
+            marketplace,
+            message: message.to_owned(),
+        };
+        let header = cookie_header(marketplace, cookies);
+        if header.is_empty() {
+            return Err(invalid("no name=value pairs for this shop"));
+        }
+        let mut value = HeaderValue::from_str(&header)
+            .map_err(|_| invalid("a cookie holds a character that cannot be sent"))?;
+        value.set_sensitive(true);
+        self.cookies.insert(marketplace, value);
+        Ok(self)
     }
 
     fn build(mode: Mode, user_agent: &str, min_interval: Duration) -> Result<Self, ScrapeError> {
@@ -39,6 +70,46 @@ impl Config {
             mode,
             min_interval,
             client,
+            cookies: HashMap::new(),
         })
     }
+}
+
+fn cookie_header(marketplace: Marketplace, raw: &str) -> String {
+    let pairs: Vec<String> = if raw.lines().any(|line| line.split('\t').count() >= 7) {
+        raw.lines()
+            .filter_map(|line| export_pair(marketplace, line))
+            .collect()
+    } else {
+        let line = raw.trim();
+        let line = match line.split_once(':') {
+            Some((name, rest)) if name.trim().eq_ignore_ascii_case("cookie") => rest,
+            _ => line,
+        };
+        line.split(';')
+            .map(str::trim)
+            .filter(|pair| {
+                pair.split_once('=')
+                    .is_some_and(|(name, _)| !name.is_empty())
+            })
+            .map(str::to_owned)
+            .collect()
+    };
+    pairs.join("; ")
+}
+
+/// One `cookies.txt` row: domain, subdomain flag, path, secure, expiry, name, value.
+fn export_pair(marketplace: Marketplace, line: &str) -> Option<String> {
+    let line = line.strip_prefix("#HttpOnly_").unwrap_or(line);
+    if line.starts_with('#') {
+        return None;
+    }
+    let fields: Vec<&str> = line.split('\t').collect();
+    let [domain, _, _, _, _, name, value] = fields[..] else {
+        return None;
+    };
+    let domain = domain.trim().trim_start_matches('.');
+    let shop = marketplace.cookie_domain();
+    let belongs = domain == shop || domain.ends_with(&format!(".{shop}"));
+    (belongs && !name.is_empty()).then(|| format!("{name}={}", value.trim()))
 }

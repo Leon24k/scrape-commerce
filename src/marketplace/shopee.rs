@@ -33,7 +33,10 @@ impl Adapter for Shopee {
             .append_pair("version", "2");
         Ok(HttpRequest::get(url)
             .header("accept", "application/json")
-            .header("referer", "https://shopee.co.id/"))
+            .header("referer", "https://shopee.co.id/")
+            .header("x-api-source", "pc")
+            .header("x-requested-with", "XMLHttpRequest")
+            .header("x-shopee-language", "id"))
     }
 
     fn parse_search(&self, body: &[u8], limit: Limit) -> Result<Vec<SearchHit>, ScrapeError> {
@@ -79,7 +82,10 @@ impl Adapter for Shopee {
             .append_pair("item_id", &item_id.to_string());
         Ok(HttpRequest::get(url)
             .header("accept", "application/json")
-            .header("referer", "https://shopee.co.id/"))
+            .header("referer", "https://shopee.co.id/")
+            .header("x-api-source", "pc")
+            .header("x-requested-with", "XMLHttpRequest")
+            .header("x-shopee-language", "id"))
     }
 
     fn parse_product(&self, body: &[u8]) -> Result<Product, ScrapeError> {

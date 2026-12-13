@@ -13,6 +13,11 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         id: String,
     },
+    #[error("no usable {marketplace} cookies: {message}")]
+    InvalidCookies {
+        marketplace: Marketplace,
+        message: String,
+    },
     #[error("user agent is empty")]
     EmptyUserAgent,
     #[error("unknown marketplace `{0}`")]
@@ -38,7 +43,9 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         retry_after: Option<Duration>,
     },
-    #[error("{marketplace} blocked the request with HTTP {status} (bot challenge)")]
+    #[error(
+        "{marketplace} blocked the request with HTTP {status} (bot challenge); a logged-in session may help (see --cookie-file)"
+    )]
     Blocked {
         marketplace: Marketplace,
         status: u16,

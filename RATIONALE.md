@@ -24,6 +24,8 @@ Live mode waits on that shop's limiter, sends the request, and hands the status,
 
 `classify` reads the status line. HTTP 429 becomes `RateLimited`. HTTP 403 and 503 become `Blocked`. Any other non-success status becomes `HttpStatus`. `Catalog::product` turns HTTP 404 and 410 into `NotFound`. This crate does not solve a challenge page or forge anti-bot headers. Shopee and Blibli answer 403 to it today, and that is reported as `Blocked`.
 
+`Config::with_cookies` attaches the caller's own browser session to one shop. The transport adds it as the `Cookie` header on live requests to that shop only. It accepts the header text or a `cookies.txt` export, and from an export it keeps the rows for that shop's domain. A password login was rejected: Shopee and Blibli gate it with a captcha or OTP, and this crate does not solve those.
+
 Tokopedia search is the `SearchProductV5Query` GraphQL post. Tokopedia product reads the product page and decodes the JSON object the page assigns to `window.__cache`. The product GraphQL endpoint drops requests from this client, and the page does not.
 
 The HTTP client is reqwest on rustls. It is built for fixture mode and for live mode, so a bad user agent fails before a fetch.

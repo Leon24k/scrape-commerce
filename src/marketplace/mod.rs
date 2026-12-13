@@ -38,6 +38,17 @@ define_marketplaces! {
     Blibli => "blibli",
 }
 
+impl Marketplace {
+    /// The registrable domain whose cookies belong to this shop.
+    pub(crate) const fn cookie_domain(self) -> &'static str {
+        match self {
+            Self::Tokopedia => "tokopedia.com",
+            Self::Shopee => "shopee.co.id",
+            Self::Blibli => "blibli.com",
+        }
+    }
+}
+
 impl fmt::Display for Marketplace {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())

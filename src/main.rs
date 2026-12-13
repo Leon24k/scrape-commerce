@@ -20,6 +20,16 @@ struct Cli {
     #[arg(long, global = true, default_value_t = 1000)]
     rate_limit_ms: u64,
 
+    /// Your own logged-in browser session for the requested marketplace: a file holding
+    /// the Cookie header or a Netscape cookies.txt export. Used with --live.
+    #[arg(
+        long,
+        global = true,
+        env = "SCRAPE_COMMERCE_COOKIE_FILE",
+        value_name = "PATH"
+    )]
+    cookie_file: Option<std::path::PathBuf>,
+
     /// Write a readable table to stderr. JSON still goes to stdout.
     #[arg(long, global = true)]
     pretty: bool,
@@ -63,6 +73,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Config::live(&cli.user_agent, interval)?
     } else {
         Config::fixture(&cli.user_agent, interval)?
+    };
+    let marketplace = match &cli.command {
+        Command::Search { marketplace, .. } | Command::Product { marketplace, .. } => *marketplace,
+    };
+    let config = match &cli.cookie_file {
+        Some(path) => {
+            let cookies = std::fs::read_to_string(path)
+                .map_err(|err| format!("cannot read cookie file {}: {err}", path.display()))?;
+            config.with_cookies(marketplace, &cookies)?
+        }
+        None => config,
     };
     let catalog = Catalog::new(config);
 
