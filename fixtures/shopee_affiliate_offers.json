@@ -1,0 +1,34 @@
+{
+  "data": {
+    "productOfferV2": {
+      "nodes": [
+        {
+          "itemId": 987654321,
+          "shopId": 123456,
+          "productName": "Logitech MX Master 3S Wireless Performance Mouse",
+          "priceMin": "1499000",
+          "priceMax": "1499000",
+          "priceDiscountRate": 12,
+          "sales": 830,
+          "ratingStar": "4.9",
+          "imageUrl": "https://cf.shopee.co.id/file/id-11134207-7r98o-mxmaster3s-graphite",
+          "shopName": "Logitech Official Shop",
+          "productLink": "https://shopee.co.id/product/123456/987654321"
+        },
+        {
+          "itemId": 112233445,
+          "shopId": 778899,
+          "productName": "Rexus Daxa Air IV Wireless Gaming Mouse",
+          "priceMin": "549000",
+          "priceMax": "579000",
+          "priceDiscountRate": 0,
+          "sales": 2150,
+          "ratingStar": "4.8",
+          "imageUrl": "https://cf.shopee.co.id/file/id-11134207-7r98o-daxa-air-iv",
+          "shopName": "Rexus Indonesia",
+          "productLink": "https://shopee.co.id/product/778899/112233445"
+        }
+      ]
+    }
+  }
+}

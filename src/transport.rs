@@ -50,6 +50,7 @@ pub(crate) struct Pipeline {
     mode: Mode,
     client: reqwest::Client,
     cookies: HashMap<Marketplace, HeaderValue>,
+    retries: u8,
     limiter: RateLimiter,
 }
 
@@ -60,7 +61,12 @@ impl Pipeline {
             limiter: RateLimiter::new(config.min_interval),
             client: config.client,
             cookies: config.cookies,
+            retries: config.retries,
         }
+    }
+
+    pub(crate) const fn is_fixture(&self) -> bool {
+        matches!(self.mode, Mode::Fixture)
     }
 
     pub(crate) async fn execute(
@@ -69,16 +75,47 @@ impl Pipeline {
         request: HttpRequest,
         fixture: &'static [u8],
     ) -> Result<Vec<u8>, ScrapeError> {
-        let response = match self.mode {
-            Mode::Fixture => HttpResponse::ok(fixture.to_vec()),
-            Mode::Live => {
-                self.limiter.wait(marketplace).await;
-                let cookies = self.cookies.get(&marketplace).cloned();
-                send(&self.client, marketplace, request, cookies).await?
-            }
-        };
-        classify(marketplace, response)
+        if self.is_fixture() {
+            return classify(marketplace, HttpResponse::ok(fixture.to_vec()));
+        }
+        let mut attempt = 0;
+        loop {
+            self.limiter.wait(marketplace).await;
+            let cookies = self.cookies.get(&marketplace).cloned();
+            let outcome = match send(&self.client, marketplace, request.clone(), cookies).await {
+                Ok(response) => classify(marketplace, response),
+                Err(err) => Err(err),
+            };
+            let delay = match &outcome {
+                Err(err) if attempt < self.retries => retry_delay(err, attempt),
+                _ => None,
+            };
+            let Some(delay) = delay else {
+                return outcome;
+            };
+            tokio::time::sleep(delay).await;
+            attempt += 1;
+        }
     }
+}
+
+const RETRY_BASE: Duration = Duration::from_millis(500);
+const RETRY_CAP: Duration = Duration::from_secs(30);
+
+/// How long to wait before sending again, or `None` when another try cannot help.
+/// A block or a timeout is not retried: the shop has already decided.
+pub(crate) fn retry_delay(err: &ScrapeError, attempt: u8) -> Option<Duration> {
+    let backoff = RETRY_BASE * 2_u32.pow(u32::from(attempt.min(6)));
+    let delay = match err {
+        ScrapeError::RateLimited { retry_after, .. } => retry_after.unwrap_or(backoff),
+        ScrapeError::HttpStatus {
+            status: 500 | 502 | 504,
+            ..
+        }
+        | ScrapeError::Network { .. } => backoff,
+        _ => return None,
+    };
+    Some(delay.min(RETRY_CAP))
 }
 
 pub(crate) async fn send(

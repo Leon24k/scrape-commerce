@@ -2,7 +2,7 @@
   "data": {
     "searchProductV5": {
       "header": {
-        "totalData": 45294,
+        "totalData": 45300,
         "responseCode": 0
       },
       "data": {
@@ -10,44 +10,126 @@
           {
             "id": 13052767863,
             "name": "Sades Ryunix FO104 / FO-104 Mechanical Gaming Keyboard Fullsize FO 104",
-            "url": "https://www.tokopedia.com/clover-gaming/sades-ryunix-fo104-fo-104-mechanical-gaming-keyboard-fullsize-fo-104-blue-switch-32c26?extParam=ivf%3Dfalse%26keyword%3Dkeyboard%26src%3Dsearch%26whid%3D709918",
+            "url": "https://www.tokopedia.com/clover-gaming/sades-ryunix-fo104-fo-104-mechanical-gaming-keyboard-fullsize-fo-104-blue-switch-32c26?extParam=ivf%3Dfalse%26keyword%3Dmechanical+keyboard%26search_id%3D20261213172348CD00692C3BFE59321HM4%26src%3Dsearch%26whid%3D709918",
+            "mediaURL": {
+              "image300": "https://p16-images-sign-sg.tokopedia-static.net/tos-alisg-i-aphluv4xwc-sg/img/VqbcmM/2024/4/3/b6731bd8-9a63-47eb-9456-9770df762a9b.jpg~tplv-aphluv4xwc-white-pad-v1:300:300.jpeg?lk3s=97278606&x-expires=1797186228&x-signature=8ApL1f3y5K2pG2riaR%2B72qlp6cY%3D&x-signature-webp=Eum6ZuQ%2FShUM57Mjd4iHeLUZNVc%3D"
+            },
             "price": {
               "text": "Rp575.000",
-              "number": 575000
+              "number": 575000,
+              "original": ""
             },
+            "rating": "5.0",
             "shop": {
-              "id": 1439654,
               "name": "Clover Gaming Indonesia",
               "city": "Bandung"
-            }
+            },
+            "labelGroups": [
+              {
+                "position": "ri_product_credibility",
+                "title": "40+ terjual"
+              },
+              {
+                "position": "ri_product_offer",
+                "title": "Hemat s.d  3% Pakai Bonus"
+              },
+              {
+                "position": "final_price",
+                "title": "Rp575.000"
+              },
+              {
+                "position": "ri_product_offer_v2",
+                "title": "Hemat s.d  3% Pakai Bonus"
+              },
+              {
+                "position": "ri_product_offer_v2",
+                "title": "Bisa COD"
+              }
+            ]
           },
           {
             "id": 103319954821,
             "name": "GAMEN TITAN  10 Mechanical Keyboard  Dengan Custom Silver Switch Respons Tercepat ,82 Keys Anti Ghosting, RGB Light - Garansi 1 Tahun",
-            "url": "https://www.tokopedia.com/gamen-pc-indonesia/gamen-titan-10-mechanical-keyboard-dengan-custom-silver-switch-respons-tercepat-82-keys-anti-ghosting-rgb-light-garansi-1-tahun-1735354924963955792-1735354851649553488?extParam=ivf%3Dfalse%26keyword%3Dmechanical+keyboard%26search_id%3D202612131640414F6FFE13A5D75B03F55V%26src%3Dsearch",
+            "url": "https://www.tokopedia.com/gamen-pc-indonesia/gamen-titan-10-mechanical-keyboard-dengan-custom-silver-switch-respons-tercepat-82-keys-anti-ghosting-rgb-light-garansi-1-tahun-1735354924963955792-1735354851649553488?extParam=ivf%3Dfalse%26keyword%3Dmechanical+keyboard%26search_id%3D20261213172348CD00692C3BFE59321HM4%26src%3Dsearch",
+            "mediaURL": {
+              "image300": "https://p16-images-sign-sg.tokopedia-static.net/tos-alisg-i-aphluv4xwc-sg/c5c694f0099841c085986b124e198159~tplv-aphluv4xwc-white-pad-v1:300:300.jpeg?lk3s=97278606&x-expires=1797186228&x-signature=tTbXM2ArqLr6S7P5rW6WeI86LRw%3D&x-signature-webp=ZmaKlrQBabirBOv83ez5tP%2FB5Ew%3D"
+            },
             "price": {
               "text": "Rp319.500",
-              "number": 319500
+              "number": 319500,
+              "original": "Rp700.000"
             },
+            "rating": "5.0",
             "shop": {
-              "id": 7495960077745883216,
               "name": "Gamen PC Indonesia",
               "city": "Kab. Tangerang"
-            }
+            },
+            "labelGroups": [
+              {
+                "position": "ri_product_credibility",
+                "title": "8 terjual"
+              },
+              {
+                "position": "ri_product_offer",
+                "title": "Hemat s.d  3% Pakai Bonus"
+              },
+              {
+                "position": "ri_ribbon",
+                "title": "54%"
+              },
+              {
+                "position": "final_price",
+                "title": "Rp319.500"
+              },
+              {
+                "position": "ri_product_offer_v2",
+                "title": "Hemat s.d  3% Pakai Bonus"
+              },
+              {
+                "position": "ri_product_offer_v2",
+                "title": "Bisa COD"
+              }
+            ]
           },
           {
             "id": 4915357413,
             "name": "PULSAR PCMK TKL ANSI BAREBONE 81 KEYS MECHANICAL KEYBOARD GAMING",
-            "url": "https://www.tokopedia.com/winskamera/pulsar-pcmk-tkl-ansi-barebone-81-keys-mechanical-keyboard-gaming-hitam?extParam=ivf%3Dfalse%26keyword%3Dmechanical+keyboard%26search_id%3D202612131640414F6FFE13A5D75B03F55V%26src%3Dsearch",
+            "url": "https://www.tokopedia.com/winskamera/pulsar-pcmk-tkl-ansi-barebone-81-keys-mechanical-keyboard-gaming-hitam?extParam=ivf%3Dfalse%26keyword%3Dmechanical+keyboard%26search_id%3D20261213172348CD00692C3BFE59321HM4%26src%3Dsearch",
+            "mediaURL": {
+              "image300": "https://p16-images-sign-sg.tokopedia-static.net/tos-alisg-i-aphluv4xwc-sg/img/VqbcmM/2023/1/20/58316503-2c0d-435d-9b32-e108fd65fc34.jpg~tplv-aphluv4xwc-white-pad-v1:300:300.jpeg?lk3s=97278606&x-expires=1797186228&x-signature=KWwKWso%2FA7IVtq9MRMs8VCBSfAU%3D&x-signature-webp=hHXv9AcsxFTX1GbN2cgth3IZa4I%3D"
+            },
             "price": {
               "text": "Rp869.000",
-              "number": 869000
+              "number": 869000,
+              "original": ""
             },
+            "rating": "5.0",
             "shop": {
-              "id": 467718,
               "name": "WINS OFFICIAL STORE",
               "city": "Jakarta Utara"
-            }
+            },
+            "labelGroups": [
+              {
+                "position": "ri_product_credibility",
+                "title": "4 terjual"
+              },
+              {
+                "position": "ri_product_offer",
+                "title": "Hemat s.d  3% Pakai Bonus"
+              },
+              {
+                "position": "final_price",
+                "title": "Rp869.000"
+              },
+              {
+                "position": "ri_product_offer_v2",
+                "title": "Hemat s.d  3% Pakai Bonus"
+              },
+              {
+                "position": "ri_product_offer_v2",
+                "title": "Bisa COD"
+              }
+            ]
           }
         ]
       }

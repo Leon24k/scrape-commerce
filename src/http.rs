@@ -26,7 +26,7 @@ pub(crate) enum HttpMethod {
     Post,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HttpRequest {
     pub(crate) method: HttpMethod,
     pub(crate) url: Url,
