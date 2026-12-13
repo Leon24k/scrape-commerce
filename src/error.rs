@@ -13,6 +13,8 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         id: String,
     },
+    #[error("no {marketplace} cookies were found")]
+    NoCookies { marketplace: Marketplace },
     #[error("no usable {marketplace} cookies: {message}")]
     InvalidCookies {
         marketplace: Marketplace,
@@ -29,9 +31,7 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         id: String,
     },
-    #[error(
-        "{marketplace} did not answer in time; it may be dropping this user agent (see --user-agent)"
-    )]
+    #[error("{marketplace} did not answer in time")]
     Timeout { marketplace: Marketplace },
     #[error("request to {marketplace} failed: {message}")]
     Network {
@@ -43,9 +43,7 @@ pub enum ScrapeError {
         marketplace: Marketplace,
         retry_after: Option<Duration>,
     },
-    #[error(
-        "{marketplace} blocked the request with HTTP {status} (bot challenge); a logged-in session may help (see --cookie-file)"
-    )]
+    #[error("{marketplace} blocked the request with HTTP {status}")]
     Blocked {
         marketplace: Marketplace,
         status: u16,

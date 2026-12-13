@@ -74,12 +74,20 @@ fn product_ids_follow_each_shop() {
             "{raw}"
         );
     }
+    assert_eq!(
+        ProductId::try_new(Marketplace::Tokopedia, "Kopi-Kita/Arabika-Gayo")
+            .unwrap()
+            .as_str(),
+        "kopi-kita/arabika-gayo"
+    );
     for raw in [
         "13052767863",
         "shop/",
         "/slug",
         "shop/slug/extra",
         "shop/slug?x=1",
+        "shop/..",
+        "./slug",
     ] {
         assert!(
             matches!(
@@ -282,6 +290,16 @@ fn tokopedia_search_accepts_a_rupiah_label_and_drops_tracking_params() {
                         "name": "Label Only",
                         "price": { "text": "Rp12.500", "number": 0 },
                         "url": "https://www.tokopedia.com/shop/label-only?extParam=src%3Dsearch"
+                    }, {
+                        "id": 43,
+                        "name": "Promo Banner",
+                        "price": { "text": "Rp1", "number": 1 },
+                        "url": "https://www.tokopedia.com/promo/landing/page"
+                    }, {
+                        "id": 44,
+                        "name": "Other Host",
+                        "price": { "text": "Rp1", "number": 1 },
+                        "url": "https://ta.tokopedia.com/shop/label-only"
                     }]
                 }
             }
@@ -328,13 +346,16 @@ fn tokopedia_search_rejects_an_empty_title() {
 fn tokopedia_product_page_reads_inline_prices_and_rejects_pages_without_data() {
     let page = br#"<html><script>window.__cache={
         "pdpBasicInfo9": {"shopName": "Kopi Kita", "url": "https://www.tokopedia.com/kopi-kita/arabika-gayo-250g"},
-        "content": {"name": "Arabika Gayo 250g", "price": {"value": 85000}}
+        "a-bundle": {"name": "Bundle Hemat", "price": {"value": 1}, "__typename": "pdpDataBundle"},
+        "content": {"name": "Arabika Gayo 250g", "price": {"value": 85000}, "__typename": "pdpDataProductContent"}
     };</script></html>"#;
     let product = Tokopedia.parse_product(page).unwrap();
     assert_eq!(product.id().as_str(), "kopi-kita/arabika-gayo-250g");
     assert_eq!(product.title(), "Arabika Gayo 250g");
     assert_eq!(product.price(), Idr::from_rupiah(85_000));
     assert_eq!(product.seller(), "Kopi Kita");
+    assert!(Tokopedia.product_is_missing(410));
+    assert!(!Shopee.product_is_missing(404));
 
     for page in [
         &b"<html><body>challenge</body></html>"[..],
@@ -555,8 +576,11 @@ fn cookies_come_from_a_header_line_or_a_browser_export() {
     );
 
     let export = "# Netscape HTTP Cookie File\n\
-        .blibli.com\tTRUE\t/\tTRUE\t1900000000\tcf_clearance\ttok\n\
+        .blibli.com\tTRUE\t/\tTRUE\t9900000000\tcf_clearance\ttok\n\
         #HttpOnly_www.blibli.com\tFALSE\t/\tTRUE\t0\tsession\ts1\n\
+        .blibli.com\tTRUE\t/\tTRUE\t0\tcf_clearance\tduplicate\n\
+        .blibli.com\tTRUE\t/\tTRUE\t1000000000\texpired\told\n\
+        seller.blibli.com\tFALSE\t/\tTRUE\t0\tseller_session\tx\n\
         .shopee.co.id\tTRUE\t/\tTRUE\t0\tSPC_EC\tabc\n\
         .notblibli.com\tTRUE\t/\tTRUE\t0\tevil\t1\n";
     assert_eq!(
@@ -565,23 +589,26 @@ fn cookies_come_from_a_header_line_or_a_browser_export() {
     );
     assert_eq!(sent(Marketplace::Shopee, export), "SPC_EC=abc");
 
-    for raw in ["", "   ", "no pairs here", "=orphan", "a=b\u{7f}"] {
+    for raw in ["", "   ", "no pairs here", "=orphan", export] {
         assert!(
             matches!(
-                config().with_cookies(Marketplace::Shopee, raw),
-                Err(ScrapeError::InvalidCookies {
-                    marketplace: Marketplace::Shopee,
-                    ..
+                config().with_cookies(Marketplace::Tokopedia, raw),
+                Err(ScrapeError::NoCookies {
+                    marketplace: Marketplace::Tokopedia
                 })
             ),
             "{raw:?}"
         );
     }
     assert!(matches!(
-        config().with_cookies(Marketplace::Tokopedia, export),
-        Err(ScrapeError::InvalidCookies { .. })
+        config().with_cookies(Marketplace::Shopee, "a=b\u{7f}"),
+        Err(ScrapeError::InvalidCookies {
+            marketplace: Marketplace::Shopee,
+            ..
+        })
     ));
 }
+
 #[tokio::test]
 async fn live_requests_carry_the_session_cookies_and_report_a_block() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

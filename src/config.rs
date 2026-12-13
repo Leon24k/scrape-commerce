@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::HeaderValue;
 
@@ -46,7 +46,7 @@ impl Config {
         };
         let header = cookie_header(marketplace, cookies);
         if header.is_empty() {
-            return Err(invalid("no name=value pairs for this shop"));
+            return Err(ScrapeError::NoCookies { marketplace });
         }
         let mut value = HeaderValue::from_str(&header)
             .map_err(|_| invalid("a cookie holds a character that cannot be sent"))?;
@@ -76,9 +76,16 @@ impl Config {
 }
 
 fn cookie_header(marketplace: Marketplace, raw: &str) -> String {
-    let pairs: Vec<String> = if raw.lines().any(|line| line.split('\t').count() >= 7) {
+    let is_export = raw.lines().any(|line| line.split('\t').count() == 7);
+    let pairs: Vec<String> = if is_export {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let mut seen = HashSet::new();
         raw.lines()
-            .filter_map(|line| export_pair(marketplace, line))
+            .filter_map(|line| export_pair(marketplace, line, now))
+            .filter(|(name, _)| seen.insert(*name))
+            .map(|(name, value)| format!("{name}={value}"))
             .collect()
     } else {
         let line = raw.trim();
@@ -99,17 +106,24 @@ fn cookie_header(marketplace: Marketplace, raw: &str) -> String {
 }
 
 /// One `cookies.txt` row: domain, subdomain flag, path, secure, expiry, name, value.
-fn export_pair(marketplace: Marketplace, line: &str) -> Option<String> {
+///
+/// Keeps unexpired cookies set on the shop's own domain or its `www` host. Cookies
+/// for other subdomains, such as a seller centre, belong to a different site.
+fn export_pair(marketplace: Marketplace, line: &str, now: u64) -> Option<(&str, &str)> {
     let line = line.strip_prefix("#HttpOnly_").unwrap_or(line);
     if line.starts_with('#') {
         return None;
     }
     let fields: Vec<&str> = line.split('\t').collect();
-    let [domain, _, _, _, _, name, value] = fields[..] else {
+    let [domain, _, _, _, expiry, name, value] = fields[..] else {
         return None;
     };
     let domain = domain.trim().trim_start_matches('.');
     let shop = marketplace.cookie_domain();
-    let belongs = domain == shop || domain.ends_with(&format!(".{shop}"));
-    (belongs && !name.is_empty()).then(|| format!("{name}={}", value.trim()))
+    let belongs = domain == shop || domain.strip_prefix("www.") == Some(shop);
+    let expired = expiry
+        .trim()
+        .parse::<u64>()
+        .is_ok_and(|at| at != 0 && at < now);
+    (belongs && !expired && !name.is_empty()).then_some((name, value.trim()))
 }

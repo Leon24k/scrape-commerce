@@ -66,10 +66,11 @@ impl ProductId {
                 id: value.to_owned(),
             });
         }
-        Ok(Self {
-            marketplace,
-            value: value.to_owned(),
-        })
+        let value = match marketplace {
+            Marketplace::Tokopedia => value.to_ascii_lowercase(),
+            Marketplace::Shopee | Marketplace::Blibli => value.to_owned(),
+        };
+        Ok(Self { marketplace, value })
     }
 
     pub const fn marketplace(&self) -> Marketplace {
@@ -105,7 +106,7 @@ impl ProductId {
 fn tokopedia_pair(raw: &str) -> Option<(&str, &str)> {
     let (shop, slug) = raw.split_once('/')?;
     let segment = |part: &str| {
-        !part.is_empty()
+        !matches!(part, "" | "." | "..")
             && part
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))

@@ -5,12 +5,14 @@ use url::Url;
 use crate::domain::{Limit, Product, ProductId, Query, SearchHit};
 use crate::error::ScrapeError;
 use crate::http::{HttpRequest, Operation};
-use crate::marketplace::{Adapter, Marketplace, absolute_url, vendor_id};
+use crate::marketplace::{Adapter, Marketplace, absolute_url};
 
 const BASE_URL: &str = "https://www.tokopedia.com";
 const SEARCH_ENDPOINT: &str = "https://gql.tokopedia.com/graphql/SearchProductV5Query";
 const SEARCH_GQL: &str = "query SearchProductV5Query($params: String!) { searchProductV5(params: $params) { header { totalData responseCode } data { products { id name url price { text number } shop { id name city } } } } }";
+const PAGE_HOST: &str = "www.tokopedia.com";
 const PAGE_CACHE_MARKER: &str = "window.__cache=";
+const PAGE_CONTENT_TYPE: &str = "pdpDataProductContent";
 
 const SEARCH_FIXTURE: &[u8] = include_bytes!("../../fixtures/tokopedia_search.json");
 const PRODUCT_FIXTURE: &[u8] = include_bytes!("../../fixtures/tokopedia_product.html");
@@ -57,9 +59,11 @@ impl Adapter for Tokopedia {
             .into_iter()
             .take(limit.as_usize())
         {
-            let price = priced(operation, &raw)?;
             let url = page_url(operation, &raw.url)?;
-            let id = page_id(operation, &url)?;
+            let Some(id) = page_id(&url) else {
+                continue;
+            };
+            let price = priced(operation, &raw)?;
             hits.push(SearchHit::try_new(id, &raw.name, price, url, operation)?);
         }
         Ok(hits)
@@ -87,7 +91,7 @@ impl Adapter for Tokopedia {
             .ok_or_else(|| parse_err(operation, "page has no product info".to_owned()))?;
         let content = cache
             .values()
-            .find(|value| value["name"].is_string() && value["price"].is_object())
+            .find(|value| value["__typename"] == PAGE_CONTENT_TYPE)
             .ok_or_else(|| parse_err(operation, "page has no product content".to_owned()))?;
         let price = &content["price"];
         let price = match price["id"].as_str() {
@@ -99,7 +103,8 @@ impl Adapter for Tokopedia {
             .ok_or_else(|| parse_err(operation, "page has no price".to_owned()))?;
 
         let url = page_url(operation, info["url"].as_str().unwrap_or_default())?;
-        let id = page_id(operation, &url)?;
+        let id = page_id(&url)
+            .ok_or_else(|| parse_err(operation, format!("{url} is not a product page")))?;
         Product::try_new(
             id,
             content["name"].as_str().unwrap_or_default(),
@@ -108,6 +113,10 @@ impl Adapter for Tokopedia {
             info["shopName"].as_str().unwrap_or_default(),
             operation,
         )
+    }
+
+    fn product_is_missing(&self, status: u16) -> bool {
+        matches!(status, 404 | 410)
     }
 
     fn fixture(&self, operation: Operation) -> &'static [u8] {
@@ -140,12 +149,12 @@ fn page_url(operation: &'static str, raw: &str) -> Result<Url, ScrapeError> {
     Ok(url)
 }
 
-fn page_id(operation: &'static str, url: &Url) -> Result<ProductId, ScrapeError> {
-    vendor_id(
-        Marketplace::Tokopedia,
-        operation,
-        url.path().trim_matches('/'),
-    )
+/// `None` when the url is not a product page, such as a promo or shop page.
+fn page_id(url: &Url) -> Option<ProductId> {
+    if url.host_str() != Some(PAGE_HOST) {
+        return None;
+    }
+    ProductId::try_new(Marketplace::Tokopedia, url.path().trim_matches('/')).ok()
 }
 
 fn priced(operation: &'static str, raw: &RawSearchProduct) -> Result<u64, ScrapeError> {

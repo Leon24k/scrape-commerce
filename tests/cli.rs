@@ -8,6 +8,7 @@ const TOKOPEDIA_ID: &str = "clover-gaming/sades-ryunix-fo104-fo-104-mechanical-g
 fn run(args: &[&str]) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_scrape-commerce"))
         .args(args)
+        .env_remove("SCRAPE_COMMERCE_COOKIE_FILE")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -177,6 +178,17 @@ fn bad_args_fail_before_a_fetch() {
     let bad_id = run(&["product", "--marketplace", "shopee", "--id", "987654321"]);
     assert_eq!(bad_id.status.code(), Some(1));
     assert!(text(&bad_id.stderr).contains("invalid product id"));
+
+    let offline = run(&[
+        "--cookie-file",
+        "/nonexistent/cookies.txt",
+        "search",
+        "--marketplace",
+        "tokopedia",
+        "--query",
+        "keyboard",
+    ]);
+    assert!(offline.status.success(), "{}", text(&offline.stderr));
 
     let numeric = run(&[
         "product",

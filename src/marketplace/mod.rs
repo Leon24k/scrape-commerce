@@ -85,6 +85,11 @@ pub(crate) trait Adapter: Send + Sync {
     fn parse_product(&self, body: &[u8]) -> Result<Product, ScrapeError>;
 
     fn fixture(&self, operation: Operation) -> &'static [u8];
+
+    /// Whether this HTTP status on a product request means the product does not exist.
+    fn product_is_missing(&self, _status: u16) -> bool {
+        false
+    }
 }
 
 pub(crate) fn build(marketplace: Marketplace) -> Box<dyn Adapter> {

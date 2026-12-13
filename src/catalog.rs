@@ -53,9 +53,9 @@ impl Catalog {
             .execute(marketplace, request, adapter.fixture(Operation::Product))
             .await
             .map_err(|err| match err {
-                ScrapeError::HttpStatus {
-                    status: 404 | 410, ..
-                } => not_found(),
+                ScrapeError::HttpStatus { status, .. } if adapter.product_is_missing(status) => {
+                    not_found()
+                }
                 other => other,
             })?;
         let product = adapter.parse_product(&body)?;
