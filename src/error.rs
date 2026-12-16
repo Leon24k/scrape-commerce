@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::domain::Idr;
 use crate::marketplace::Marketplace;
 
 #[derive(Debug, thiserror::Error)]
@@ -26,6 +27,31 @@ pub enum ScrapeError {
     InvalidMarketplace(String),
     #[error("limit {0} is outside 1..=100")]
     InvalidLimit(u16),
+    #[error("{marketplace} returns at most {max} results per request; limit {limit} is too high")]
+    LimitTooHigh {
+        marketplace: Marketplace,
+        limit: u16,
+        max: u16,
+    },
+    #[error("page {0} is outside 1..=500")]
+    InvalidPage(u16),
+    #[error("unknown sort `{0}`; use relevance, price-asc, or price-desc")]
+    InvalidSort(String),
+    #[error("min price {} is above max price {}", .min.rupiah(), .max.rupiah())]
+    InvalidPriceRange { min: Idr, max: Idr },
+    #[error("`{0}` is not a Tokopedia, Shopee, or Blibli product page")]
+    UnknownProductUrl(String),
+    #[error("{marketplace} credentials are not usable: {message}")]
+    InvalidCredentials {
+        marketplace: Marketplace,
+        message: String,
+    },
+    #[error("{marketplace} API refused the request: {message}")]
+    Api {
+        marketplace: Marketplace,
+        code: Option<i64>,
+        message: String,
+    },
     #[error("no {marketplace} product `{id}`")]
     NotFound {
         marketplace: Marketplace,

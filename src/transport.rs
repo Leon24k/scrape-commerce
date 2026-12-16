@@ -50,6 +50,7 @@ pub(crate) struct Pipeline {
     mode: Mode,
     client: reqwest::Client,
     cookies: HashMap<Marketplace, HeaderValue>,
+    retries: u8,
     limiter: RateLimiter,
 }
 
@@ -60,24 +61,72 @@ impl Pipeline {
             limiter: RateLimiter::new(config.min_interval),
             client: config.client,
             cookies: config.cookies,
+            retries: config.retries,
         }
     }
 
-    pub(crate) async fn execute(
+    pub(crate) const fn is_fixture(&self) -> bool {
+        matches!(self.mode, Mode::Fixture)
+    }
+
+    /// Sends what `build` makes and reads the answer with `parse`.
+    ///
+    /// The request is built again for every attempt, because a signed request
+    /// carries its own timestamp. The answer is parsed inside the retry loop,
+    /// because some shops report a rate limit in the body of an HTTP 200.
+    pub(crate) async fn execute<T>(
         &self,
         marketplace: Marketplace,
-        request: HttpRequest,
         fixture: &'static [u8],
-    ) -> Result<Vec<u8>, ScrapeError> {
-        let response = match self.mode {
-            Mode::Fixture => HttpResponse::ok(fixture.to_vec()),
-            Mode::Live => {
-                self.limiter.wait(marketplace).await;
-                let cookies = self.cookies.get(&marketplace).cloned();
-                send(&self.client, marketplace, request, cookies).await?
-            }
-        };
-        classify(marketplace, response)
+        build: impl Fn() -> Result<HttpRequest, ScrapeError>,
+        parse: impl Fn(&[u8]) -> Result<T, ScrapeError>,
+    ) -> Result<T, ScrapeError> {
+        if self.is_fixture() {
+            build()?;
+            return parse(fixture);
+        }
+        let mut attempt = 0;
+        loop {
+            self.limiter.wait(marketplace).await;
+            let cookies = self.cookies.get(&marketplace).cloned();
+            let outcome = match send(&self.client, marketplace, build()?, cookies).await {
+                Ok(response) => classify(marketplace, response).and_then(|body| parse(&body)),
+                Err(err) => Err(err),
+            };
+            let delay = match &outcome {
+                Err(err) if attempt < self.retries => retry_delay(err, attempt),
+                _ => None,
+            };
+            let Some(delay) = delay else {
+                return outcome;
+            };
+            tokio::time::sleep(delay).await;
+            attempt += 1;
+        }
+    }
+}
+
+const RETRY_BASE: Duration = Duration::from_millis(500);
+const RETRY_CAP: Duration = Duration::from_secs(30);
+
+/// How long to wait before sending again, or `None` when another try cannot help.
+/// A block or a timeout is not retried: the shop has already decided. Nor is a
+/// rate limit that asks for a longer wait than the cap: sending sooner would
+/// land inside the window the shop asked to be left alone.
+pub(crate) fn retry_delay(err: &ScrapeError, attempt: u8) -> Option<Duration> {
+    let backoff = (RETRY_BASE * 2_u32.pow(u32::from(attempt.min(6)))).min(RETRY_CAP);
+    match err {
+        ScrapeError::RateLimited {
+            retry_after: Some(wait),
+            ..
+        } => (*wait <= RETRY_CAP).then_some(*wait),
+        ScrapeError::RateLimited { .. }
+        | ScrapeError::HttpStatus {
+            status: 500 | 502 | 504,
+            ..
+        }
+        | ScrapeError::Network { .. } => Some(backoff),
+        _ => None,
     }
 }
 

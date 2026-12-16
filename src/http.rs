@@ -26,7 +26,7 @@ pub(crate) enum HttpMethod {
     Post,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HttpRequest {
     pub(crate) method: HttpMethod,
     pub(crate) url: Url,
@@ -64,16 +64,6 @@ pub(crate) struct HttpResponse {
     pub(crate) status: u16,
     pub(crate) retry_after_secs: Option<u64>,
     pub(crate) body: Vec<u8>,
-}
-
-impl HttpResponse {
-    pub(crate) fn ok(body: Vec<u8>) -> Self {
-        Self {
-            status: 200,
-            retry_after_secs: None,
-            body,
-        }
-    }
 }
 
 pub(crate) fn classify(

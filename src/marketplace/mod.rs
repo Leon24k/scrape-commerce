@@ -9,7 +9,10 @@ use serde::Serialize;
 use serde::ser::Serializer;
 use url::Url;
 
-use crate::domain::{Limit, Product, ProductId, Query, SearchHit};
+use serde_json::Value;
+
+use crate::config::Config;
+use crate::domain::{Product, ProductId, Search, SearchHit};
 use crate::error::ScrapeError;
 use crate::http::{HttpRequest, Operation};
 
@@ -76,13 +79,15 @@ impl Serialize for Marketplace {
 }
 
 pub(crate) trait Adapter: Send + Sync {
-    fn build_search(&self, query: &Query, limit: Limit) -> Result<HttpRequest, ScrapeError>;
+    fn build_search(&self, search: &Search) -> Result<HttpRequest, ScrapeError>;
 
-    fn parse_search(&self, body: &[u8], limit: Limit) -> Result<Vec<SearchHit>, ScrapeError>;
+    /// Every row in the response, in the shop's order.
+    fn parse_search(&self, body: &[u8]) -> Result<Vec<SearchHit>, ScrapeError>;
 
     fn build_product(&self, id: &ProductId) -> Result<HttpRequest, ScrapeError>;
 
-    fn parse_product(&self, body: &[u8]) -> Result<Product, ScrapeError>;
+    /// `None` when the shop answered but has no such product.
+    fn parse_product(&self, body: &[u8]) -> Result<Option<Product>, ScrapeError>;
 
     fn fixture(&self, operation: Operation) -> &'static [u8];
 
@@ -90,14 +95,42 @@ pub(crate) trait Adapter: Send + Sync {
     fn product_is_missing(&self, _status: u16) -> bool {
         false
     }
+
+    /// The parts of this search the shop is not asked to apply, so that they
+    /// reach only the page it sent: "order", "price range", or both.
+    fn left_to_the_page(&self, _search: &Search) -> Option<&'static str> {
+        None
+    }
 }
 
-pub(crate) fn build(marketplace: Marketplace) -> Box<dyn Adapter> {
+pub(crate) fn build(marketplace: Marketplace, config: &Config) -> Box<dyn Adapter> {
     match marketplace {
         Marketplace::Tokopedia => Box::new(tokopedia::Tokopedia),
-        Marketplace::Shopee => Box::new(shopee::Shopee),
+        Marketplace::Shopee => Box::new(shopee::Shopee::new(config.shopee_affiliate.clone())),
         Marketplace::Blibli => Box::new(blibli::Blibli),
     }
+}
+
+/// A JSON number, or a string holding one. Shops are not consistent about which.
+pub(crate) fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+pub(crate) fn whole(value: &Value) -> Option<u64> {
+    number(value)
+        .filter(|amount| amount.is_finite() && *amount >= 0.0)
+        .map(|amount| amount.round() as u64)
+}
+
+/// The digits of a price label such as `Rp1.599.000`.
+pub(crate) fn rupiah_label(raw: &str) -> Option<u64> {
+    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    let amount = digits.parse::<u64>().ok()?;
+    (amount > 0).then_some(amount)
 }
 
 pub(crate) fn absolute_url(

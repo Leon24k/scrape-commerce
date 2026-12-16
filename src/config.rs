@@ -5,6 +5,7 @@ use reqwest::header::HeaderValue;
 
 use crate::error::ScrapeError;
 use crate::marketplace::Marketplace;
+use crate::marketplace::shopee::Affiliate;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Mode {
@@ -18,9 +19,13 @@ pub struct Config {
     pub(crate) min_interval: Duration,
     pub(crate) client: reqwest::Client,
     pub(crate) cookies: HashMap<Marketplace, HeaderValue>,
+    pub(crate) shopee_affiliate: Option<Affiliate>,
+    pub(crate) retries: u8,
 }
 
 impl Config {
+    pub const DEFAULT_RETRIES: u8 = 2;
+
     pub fn fixture(user_agent: &str, min_interval: Duration) -> Result<Self, ScrapeError> {
         Self::build(Mode::Fixture, user_agent, min_interval)
     }
@@ -55,6 +60,38 @@ impl Config {
         Ok(self)
     }
 
+    /// Reads Shopee through its official Affiliate Open API with the caller's own
+    /// application, instead of the web API that Shopee guards against scripts.
+    pub fn with_shopee_affiliate(
+        mut self,
+        app_id: &str,
+        secret: &str,
+    ) -> Result<Self, ScrapeError> {
+        let invalid = |message: &str| ScrapeError::InvalidCredentials {
+            marketplace: Marketplace::Shopee,
+            message: message.to_owned(),
+        };
+        let (app_id, secret) = (app_id.trim(), secret.trim());
+        if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(invalid("the app id must be a number"));
+        }
+        if secret.is_empty() {
+            return Err(invalid("the secret is empty"));
+        }
+        self.shopee_affiliate = Some(Affiliate {
+            app_id: app_id.to_owned(),
+            secret: secret.to_owned(),
+        });
+        Ok(self)
+    }
+
+    /// How many times a live request is sent again after a rate limit, a server
+    /// error, or a dropped connection.
+    pub fn retries(mut self, retries: u8) -> Self {
+        self.retries = retries;
+        self
+    }
+
     fn build(mode: Mode, user_agent: &str, min_interval: Duration) -> Result<Self, ScrapeError> {
         let user_agent = user_agent.trim();
         if user_agent.is_empty() {
@@ -71,6 +108,8 @@ impl Config {
             min_interval,
             client,
             cookies: HashMap::new(),
+            shopee_affiliate: None,
+            retries: Self::DEFAULT_RETRIES,
         })
     }
 }
